@@ -97,6 +97,336 @@
     'state': 'hdr10',
   })
 # ---
+# name: test_entity_and_device[no_unique_id-websocket][sensor.name_hdr_hint-entry]
+  EntityRegistryEntrySnapshot({
+    'aliases': list([
+      None,
+    ]),
+    'area_id': None,
+    'capabilities': None,
+    'config_entry_id': <ANY>,
+    'config_subentry_id': None,
+    'device_class': None,
+    'device_id': <DeviceEntry identifiers=[('kodi', '01JZ8Y6K9QW3X5V7T2R4P6N8M0')]>,
+    'disabled_by': None,
+    'domain': 'sensor',
+    'entity_category': None,
+    'entity_id': 'sensor.name_hdr_hint',
+    'has_entity_name': True,
+    'hidden_by': None,
+    'icon': None,
+    'id': <ANY>,
+    'labels': set({
+    }),
+    'name': None,
+    'object_id_base': 'HDR hint',
+    'options': dict({
+    }),
+    'original_device_class': None,
+    'original_icon': None,
+    'original_name': 'HDR hint',
+    'platform': 'kodi',
+    'previous_unique_id': None,
+    'suggested_object_id': None,
+    'supported_features': 0,
+    'translation_key': 'hdr_hint',
+    'unique_id': '01JZ8Y6K9QW3X5V7T2R4P6N8M0_hdr_hint',
+    'unit_of_measurement': None,
+  })
+# ---
+# name: test_entity_and_device[no_unique_id-websocket][sensor.name_hdr_hint-state]
+  StateSnapshot({
+    'attributes': ReadOnlyDict({
+      <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'name HDR hint',
+    }),
+    'context': <ANY>,
+    'entity_id': 'sensor.name_hdr_hint',
+    'last_changed': <ANY>,
+    'last_reported': <ANY>,
+    'last_updated': <ANY>,
+    'state': 'none',
+  })
+# ---
+# name: test_entity_and_device[no_unique_id-websocket][sensor.name_screen_resolution-entry]
+  EntityRegistryEntrySnapshot({
+    'aliases': list([
+      None,
+    ]),
+    'area_id': None,
+    'capabilities': None,
+    'config_entry_id': <ANY>,
+    'config_subentry_id': None,
+    'device_class': None,
+    'device_id': <DeviceEntry identifiers=[('kodi', '01JZ8Y6K9QW3X5V7T2R4P6N8M0')]>,
+    'disabled_by': None,
+    'domain': 'sensor',
+    'entity_category': <EntityCategory.DIAGNOSTIC: 'diagnostic'>,
+    'entity_id': 'sensor.name_screen_resolution',
+    'has_entity_name': True,
+    'hidden_by': None,
+    'icon': None,
+    'id': <ANY>,
+    'labels': set({
+    }),
+    'name': None,
+    'object_id_base': 'Screen resolution',
+    'options': dict({
+    }),
+    'original_device_class': None,
+    'original_icon': None,
+    'original_name': 'Screen resolution',
+    'platform': 'kodi',
+    'previous_unique_id': None,
+    'suggested_object_id': None,
+    'supported_features': 0,
+    'translation_key': 'screen_resolution',
+    'unique_id': '01JZ8Y6K9QW3X5V7T2R4P6N8M0_screen_resolution',
+    'unit_of_measurement': None,
+  })
+# ---
+# name: test_entity_and_device[no_unique_id-websocket][sensor.name_screen_resolution-state]
+  StateSnapshot({
+    'attributes': ReadOnlyDict({
+      <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'name Screen resolution',
+    }),
+    'context': <ANY>,
+    'entity_id': 'sensor.name_screen_resolution',
+    'last_changed': <ANY>,
+    'last_reported': <ANY>,
+    'last_updated': <ANY>,
+    'state': '3840x2160',
+  })
+# ---
+# name: test_entity_and_device[no_unique_id-websocket][sensor.name_video_codec-entry]
+  EntityRegistryEntrySnapshot({
+    'aliases': list([
+      None,
+    ]),
+    'area_id': None,
+    'capabilities': None,
+    'config_entry_id': <ANY>,
+    'config_subentry_id': None,
+    'device_class': None,
+    'device_id': <DeviceEntry identifiers=[('kodi', '01JZ8Y6K9QW3X5V7T2R4P6N8M0')]>,
+    'disabled_by': None,
+    'domain': 'sensor',
+    'entity_category': <EntityCategory.DIAGNOSTIC: 'diagnostic'>,
+    'entity_id': 'sensor.name_video_codec',
+    'has_entity_name': True,
+    'hidden_by': None,
+    'icon': None,
+    'id': <ANY>,
+    'labels': set({
+    }),
+    'name': None,
+    'object_id_base': 'Video codec',
+    'options': dict({
+    }),
+    'original_device_class': None,
+    'original_icon': None,
+    'original_name': 'Video codec',
+    'platform': 'kodi',
+    'previous_unique_id': None,
+    'suggested_object_id': None,
+    'supported_features': 0,
+    'translation_key': 'video_codec',
+    'unique_id': '01JZ8Y6K9QW3X5V7T2R4P6N8M0_video_codec',
+    'unit_of_measurement': None,
+  })
+# ---
+# name: test_entity_and_device[no_unique_id-websocket][sensor.name_video_codec-state]
+  StateSnapshot({
+    'attributes': ReadOnlyDict({
+      <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'name Video codec',
+    }),
+    'context': <ANY>,
+    'entity_id': 'sensor.name_video_codec',
+    'last_changed': <ANY>,
+    'last_reported': <ANY>,
+    'last_updated': <ANY>,
+    'state': 'hevc',
+  })
+# ---
+# name: test_entity_and_device[no_unique_id-websocket][sensor.name_video_height-entry]
+  EntityRegistryEntrySnapshot({
+    'aliases': list([
+      None,
+    ]),
+    'area_id': None,
+    'capabilities': dict({
+      <SensorEntityCapabilityAttribute.STATE_CLASS: 'state_class'>: <SensorStateClass.MEASUREMENT: 'measurement'>,
+    }),
+    'config_entry_id': <ANY>,
+    'config_subentry_id': None,
+    'device_class': None,
+    'device_id': <DeviceEntry identifiers=[('kodi', '01JZ8Y6K9QW3X5V7T2R4P6N8M0')]>,
+    'disabled_by': None,
+    'domain': 'sensor',
+    'entity_category': <EntityCategory.DIAGNOSTIC: 'diagnostic'>,
+    'entity_id': 'sensor.name_video_height',
+    'has_entity_name': True,
+    'hidden_by': None,
+    'icon': None,
+    'id': <ANY>,
+    'labels': set({
+    }),
+    'name': None,
+    'object_id_base': 'Video height',
+    'options': dict({
+      'sensor': dict({
+        'suggested_display_precision': 0,
+      }),
+    }),
+    'original_device_class': None,
+    'original_icon': None,
+    'original_name': 'Video height',
+    'platform': 'kodi',
+    'previous_unique_id': None,
+    'suggested_object_id': None,
+    'supported_features': 0,
+    'translation_key': 'video_height',
+    'unique_id': '01JZ8Y6K9QW3X5V7T2R4P6N8M0_video_height',
+    'unit_of_measurement': 'px',
+  })
+# ---
+# name: test_entity_and_device[no_unique_id-websocket][sensor.name_video_height-state]
+  StateSnapshot({
+    'attributes': ReadOnlyDict({
+      <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'name Video height',
+      <SensorEntityCapabilityAttribute.STATE_CLASS: 'state_class'>: <SensorStateClass.MEASUREMENT: 'measurement'>,
+      <EntityStateAttribute.UNIT_OF_MEASUREMENT: 'unit_of_measurement'>: 'px',
+    }),
+    'context': <ANY>,
+    'entity_id': 'sensor.name_video_height',
+    'last_changed': <ANY>,
+    'last_reported': <ANY>,
+    'last_updated': <ANY>,
+    'state': '2160',
+  })
+# ---
+# name: test_entity_and_device[no_unique_id-websocket][sensor.name_video_resolution-entry]
+  EntityRegistryEntrySnapshot({
+    'aliases': list([
+      None,
+    ]),
+    'area_id': None,
+    'capabilities': dict({
+      <SensorEntityCapabilityAttribute.OPTIONS: 'options'>: list([
+        '4k',
+        '1080p',
+        '720p',
+        '480p',
+        'sd',
+      ]),
+    }),
+    'config_entry_id': <ANY>,
+    'config_subentry_id': None,
+    'device_class': None,
+    'device_id': <DeviceEntry identifiers=[('kodi', '01JZ8Y6K9QW3X5V7T2R4P6N8M0')]>,
+    'disabled_by': None,
+    'domain': 'sensor',
+    'entity_category': None,
+    'entity_id': 'sensor.name_video_resolution',
+    'has_entity_name': True,
+    'hidden_by': None,
+    'icon': None,
+    'id': <ANY>,
+    'labels': set({
+    }),
+    'name': None,
+    'object_id_base': 'Video resolution',
+    'options': dict({
+    }),
+    'original_device_class': <SensorDeviceClass.ENUM: 'enum'>,
+    'original_icon': None,
+    'original_name': 'Video resolution',
+    'platform': 'kodi',
+    'previous_unique_id': None,
+    'suggested_object_id': None,
+    'supported_features': 0,
+    'translation_key': 'video_resolution',
+    'unique_id': '01JZ8Y6K9QW3X5V7T2R4P6N8M0_video_resolution',
+    'unit_of_measurement': None,
+  })
+# ---
+# name: test_entity_and_device[no_unique_id-websocket][sensor.name_video_resolution-state]
+  StateSnapshot({
+    'attributes': ReadOnlyDict({
+      <EntityStateAttribute.DEVICE_CLASS: 'device_class'>: 'enum',
+      <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'name Video resolution',
+      <SensorEntityCapabilityAttribute.OPTIONS: 'options'>: list([
+        '4k',
+        '1080p',
+        '720p',
+        '480p',
+        'sd',
+      ]),
+    }),
+    'context': <ANY>,
+    'entity_id': 'sensor.name_video_resolution',
+    'last_changed': <ANY>,
+    'last_reported': <ANY>,
+    'last_updated': <ANY>,
+    'state': '4k',
+  })
+# ---
+# name: test_entity_and_device[no_unique_id-websocket][sensor.name_video_width-entry]
+  EntityRegistryEntrySnapshot({
+    'aliases': list([
+      None,
+    ]),
+    'area_id': None,
+    'capabilities': dict({
+      <SensorEntityCapabilityAttribute.STATE_CLASS: 'state_class'>: <SensorStateClass.MEASUREMENT: 'measurement'>,
+    }),
+    'config_entry_id': <ANY>,
+    'config_subentry_id': None,
+    'device_class': None,
+    'device_id': <DeviceEntry identifiers=[('kodi', '01JZ8Y6K9QW3X5V7T2R4P6N8M0')]>,
+    'disabled_by': None,
+    'domain': 'sensor',
+    'entity_category': <EntityCategory.DIAGNOSTIC: 'diagnostic'>,
+    'entity_id': 'sensor.name_video_width',
+    'has_entity_name': True,
+    'hidden_by': None,
+    'icon': None,
+    'id': <ANY>,
+    'labels': set({
+    }),
+    'name': None,
+    'object_id_base': 'Video width',
+    'options': dict({
+      'sensor': dict({
+        'suggested_display_precision': 0,
+      }),
+    }),
+    'original_device_class': None,
+    'original_icon': None,
+    'original_name': 'Video width',
+    'platform': 'kodi',
+    'previous_unique_id': None,
+    'suggested_object_id': None,
+    'supported_features': 0,
+    'translation_key': 'video_width',
+    'unique_id': '01JZ8Y6K9QW3X5V7T2R4P6N8M0_video_width',
+    'unit_of_measurement': 'px',
+  })
+# ---
+# name: test_entity_and_device[no_unique_id-websocket][sensor.name_video_width-state]
+  StateSnapshot({
+    'attributes': ReadOnlyDict({
+      <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'name Video width',
+      <SensorEntityCapabilityAttribute.STATE_CLASS: 'state_class'>: <SensorStateClass.MEASUREMENT: 'measurement'>,
+      <EntityStateAttribute.UNIT_OF_MEASUREMENT: 'unit_of_measurement'>: 'px',
+    }),
+    'context': <ANY>,
+    'entity_id': 'sensor.name_video_width',
+    'last_changed': <ANY>,
+    'last_reported': <ANY>,
+    'last_updated': <ANY>,
+    'state': '3840',
+  })
+# ---
 # name: test_entity_and_device[unique_id-websocket][devices]
   list([
     DeviceRegistryEntrySnapshot({
@@ -193,5 +523,335 @@
     'last_reported': <ANY>,
     'last_updated': <ANY>,
     'state': 'hdr10',
+  })
+# ---
+# name: test_entity_and_device[unique_id-websocket][sensor.name_hdr_hint-entry]
+  EntityRegistryEntrySnapshot({
+    'aliases': list([
+      None,
+    ]),
+    'area_id': None,
+    'capabilities': None,
+    'config_entry_id': <ANY>,
+    'config_subentry_id': None,
+    'device_class': None,
+    'device_id': <DeviceEntry identifiers=[('kodi', '11111111-1111-1111-1111-111111111111')]>,
+    'disabled_by': None,
+    'domain': 'sensor',
+    'entity_category': None,
+    'entity_id': 'sensor.name_hdr_hint',
+    'has_entity_name': True,
+    'hidden_by': None,
+    'icon': None,
+    'id': <ANY>,
+    'labels': set({
+    }),
+    'name': None,
+    'object_id_base': 'HDR hint',
+    'options': dict({
+    }),
+    'original_device_class': None,
+    'original_icon': None,
+    'original_name': 'HDR hint',
+    'platform': 'kodi',
+    'previous_unique_id': None,
+    'suggested_object_id': None,
+    'supported_features': 0,
+    'translation_key': 'hdr_hint',
+    'unique_id': '11111111-1111-1111-1111-111111111111_hdr_hint',
+    'unit_of_measurement': None,
+  })
+# ---
+# name: test_entity_and_device[unique_id-websocket][sensor.name_hdr_hint-state]
+  StateSnapshot({
+    'attributes': ReadOnlyDict({
+      <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'name HDR hint',
+    }),
+    'context': <ANY>,
+    'entity_id': 'sensor.name_hdr_hint',
+    'last_changed': <ANY>,
+    'last_reported': <ANY>,
+    'last_updated': <ANY>,
+    'state': 'none',
+  })
+# ---
+# name: test_entity_and_device[unique_id-websocket][sensor.name_screen_resolution-entry]
+  EntityRegistryEntrySnapshot({
+    'aliases': list([
+      None,
+    ]),
+    'area_id': None,
+    'capabilities': None,
+    'config_entry_id': <ANY>,
+    'config_subentry_id': None,
+    'device_class': None,
+    'device_id': <DeviceEntry identifiers=[('kodi', '11111111-1111-1111-1111-111111111111')]>,
+    'disabled_by': None,
+    'domain': 'sensor',
+    'entity_category': <EntityCategory.DIAGNOSTIC: 'diagnostic'>,
+    'entity_id': 'sensor.name_screen_resolution',
+    'has_entity_name': True,
+    'hidden_by': None,
+    'icon': None,
+    'id': <ANY>,
+    'labels': set({
+    }),
+    'name': None,
+    'object_id_base': 'Screen resolution',
+    'options': dict({
+    }),
+    'original_device_class': None,
+    'original_icon': None,
+    'original_name': 'Screen resolution',
+    'platform': 'kodi',
+    'previous_unique_id': None,
+    'suggested_object_id': None,
+    'supported_features': 0,
+    'translation_key': 'screen_resolution',
+    'unique_id': '11111111-1111-1111-1111-111111111111_screen_resolution',
+    'unit_of_measurement': None,
+  })
+# ---
+# name: test_entity_and_device[unique_id-websocket][sensor.name_screen_resolution-state]
+  StateSnapshot({
+    'attributes': ReadOnlyDict({
+      <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'name Screen resolution',
+    }),
+    'context': <ANY>,
+    'entity_id': 'sensor.name_screen_resolution',
+    'last_changed': <ANY>,
+    'last_reported': <ANY>,
+    'last_updated': <ANY>,
+    'state': '3840x2160',
+  })
+# ---
+# name: test_entity_and_device[unique_id-websocket][sensor.name_video_codec-entry]
+  EntityRegistryEntrySnapshot({
+    'aliases': list([
+      None,
+    ]),
+    'area_id': None,
+    'capabilities': None,
+    'config_entry_id': <ANY>,
+    'config_subentry_id': None,
+    'device_class': None,
+    'device_id': <DeviceEntry identifiers=[('kodi', '11111111-1111-1111-1111-111111111111')]>,
+    'disabled_by': None,
+    'domain': 'sensor',
+    'entity_category': <EntityCategory.DIAGNOSTIC: 'diagnostic'>,
+    'entity_id': 'sensor.name_video_codec',
+    'has_entity_name': True,
+    'hidden_by': None,
+    'icon': None,
+    'id': <ANY>,
+    'labels': set({
+    }),
+    'name': None,
+    'object_id_base': 'Video codec',
+    'options': dict({
+    }),
+    'original_device_class': None,
+    'original_icon': None,
+    'original_name': 'Video codec',
+    'platform': 'kodi',
+    'previous_unique_id': None,
+    'suggested_object_id': None,
+    'supported_features': 0,
+    'translation_key': 'video_codec',
+    'unique_id': '11111111-1111-1111-1111-111111111111_video_codec',
+    'unit_of_measurement': None,
+  })
+# ---
+# name: test_entity_and_device[unique_id-websocket][sensor.name_video_codec-state]
+  StateSnapshot({
+    'attributes': ReadOnlyDict({
+      <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'name Video codec',
+    }),
+    'context': <ANY>,
+    'entity_id': 'sensor.name_video_codec',
+    'last_changed': <ANY>,
+    'last_reported': <ANY>,
+    'last_updated': <ANY>,
+    'state': 'hevc',
+  })
+# ---
+# name: test_entity_and_device[unique_id-websocket][sensor.name_video_height-entry]
+  EntityRegistryEntrySnapshot({
+    'aliases': list([
+      None,
+    ]),
+    'area_id': None,
+    'capabilities': dict({
+      <SensorEntityCapabilityAttribute.STATE_CLASS: 'state_class'>: <SensorStateClass.MEASUREMENT: 'measurement'>,
+    }),
+    'config_entry_id': <ANY>,
+    'config_subentry_id': None,
+    'device_class': None,
+    'device_id': <DeviceEntry identifiers=[('kodi', '11111111-1111-1111-1111-111111111111')]>,
+    'disabled_by': None,
+    'domain': 'sensor',
+    'entity_category': <EntityCategory.DIAGNOSTIC: 'diagnostic'>,
+    'entity_id': 'sensor.name_video_height',
+    'has_entity_name': True,
+    'hidden_by': None,
+    'icon': None,
+    'id': <ANY>,
+    'labels': set({
+    }),
+    'name': None,
+    'object_id_base': 'Video height',
+    'options': dict({
+      'sensor': dict({
+        'suggested_display_precision': 0,
+      }),
+    }),
+    'original_device_class': None,
+    'original_icon': None,
+    'original_name': 'Video height',
+    'platform': 'kodi',
+    'previous_unique_id': None,
+    'suggested_object_id': None,
+    'supported_features': 0,
+    'translation_key': 'video_height',
+    'unique_id': '11111111-1111-1111-1111-111111111111_video_height',
+    'unit_of_measurement': 'px',
+  })
+# ---
+# name: test_entity_and_device[unique_id-websocket][sensor.name_video_height-state]
+  StateSnapshot({
+    'attributes': ReadOnlyDict({
+      <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'name Video height',
+      <SensorEntityCapabilityAttribute.STATE_CLASS: 'state_class'>: <SensorStateClass.MEASUREMENT: 'measurement'>,
+      <EntityStateAttribute.UNIT_OF_MEASUREMENT: 'unit_of_measurement'>: 'px',
+    }),
+    'context': <ANY>,
+    'entity_id': 'sensor.name_video_height',
+    'last_changed': <ANY>,
+    'last_reported': <ANY>,
+    'last_updated': <ANY>,
+    'state': '2160',
+  })
+# ---
+# name: test_entity_and_device[unique_id-websocket][sensor.name_video_resolution-entry]
+  EntityRegistryEntrySnapshot({
+    'aliases': list([
+      None,
+    ]),
+    'area_id': None,
+    'capabilities': dict({
+      <SensorEntityCapabilityAttribute.OPTIONS: 'options'>: list([
+        '4k',
+        '1080p',
+        '720p',
+        '480p',
+        'sd',
+      ]),
+    }),
+    'config_entry_id': <ANY>,
+    'config_subentry_id': None,
+    'device_class': None,
+    'device_id': <DeviceEntry identifiers=[('kodi', '11111111-1111-1111-1111-111111111111')]>,
+    'disabled_by': None,
+    'domain': 'sensor',
+    'entity_category': None,
+    'entity_id': 'sensor.name_video_resolution',
+    'has_entity_name': True,
+    'hidden_by': None,
+    'icon': None,
+    'id': <ANY>,
+    'labels': set({
+    }),
+    'name': None,
+    'object_id_base': 'Video resolution',
+    'options': dict({
+    }),
+    'original_device_class': <SensorDeviceClass.ENUM: 'enum'>,
+    'original_icon': None,
+    'original_name': 'Video resolution',
+    'platform': 'kodi',
+    'previous_unique_id': None,
+    'suggested_object_id': None,
+    'supported_features': 0,
+    'translation_key': 'video_resolution',
+    'unique_id': '11111111-1111-1111-1111-111111111111_video_resolution',
+    'unit_of_measurement': None,
+  })
+# ---
+# name: test_entity_and_device[unique_id-websocket][sensor.name_video_resolution-state]
+  StateSnapshot({
+    'attributes': ReadOnlyDict({
+      <EntityStateAttribute.DEVICE_CLASS: 'device_class'>: 'enum',
+      <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'name Video resolution',
+      <SensorEntityCapabilityAttribute.OPTIONS: 'options'>: list([
+        '4k',
+        '1080p',
+        '720p',
+        '480p',
+        'sd',
+      ]),
+    }),
+    'context': <ANY>,
+    'entity_id': 'sensor.name_video_resolution',
+    'last_changed': <ANY>,
+    'last_reported': <ANY>,
+    'last_updated': <ANY>,
+    'state': '4k',
+  })
+# ---
+# name: test_entity_and_device[unique_id-websocket][sensor.name_video_width-entry]
+  EntityRegistryEntrySnapshot({
+    'aliases': list([
+      None,
+    ]),
+    'area_id': None,
+    'capabilities': dict({
+      <SensorEntityCapabilityAttribute.STATE_CLASS: 'state_class'>: <SensorStateClass.MEASUREMENT: 'measurement'>,
+    }),
+    'config_entry_id': <ANY>,
+    'config_subentry_id': None,
+    'device_class': None,
+    'device_id': <DeviceEntry identifiers=[('kodi', '11111111-1111-1111-1111-111111111111')]>,
+    'disabled_by': None,
+    'domain': 'sensor',
+    'entity_category': <EntityCategory.DIAGNOSTIC: 'diagnostic'>,
+    'entity_id': 'sensor.name_video_width',
+    'has_entity_name': True,
+    'hidden_by': None,
+    'icon': None,
+    'id': <ANY>,
+    'labels': set({
+    }),
+    'name': None,
+    'object_id_base': 'Video width',
+    'options': dict({
+      'sensor': dict({
+        'suggested_display_precision': 0,
+      }),
+    }),
+    'original_device_class': None,
+    'original_icon': None,
+    'original_name': 'Video width',
+    'platform': 'kodi',
+    'previous_unique_id': None,
+    'suggested_object_id': None,
+    'supported_features': 0,
+    'translation_key': 'video_width',
+    'unique_id': '11111111-1111-1111-1111-111111111111_video_width',
+    'unit_of_measurement': 'px',
+  })
+# ---
+# name: test_entity_and_device[unique_id-websocket][sensor.name_video_width-state]
+  StateSnapshot({
+    'attributes': ReadOnlyDict({
+      <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'name Video width',
+      <SensorEntityCapabilityAttribute.STATE_CLASS: 'state_class'>: <SensorStateClass.MEASUREMENT: 'measurement'>,
+      <EntityStateAttribute.UNIT_OF_MEASUREMENT: 'unit_of_measurement'>: 'px',
+    }),
+    'context': <ANY>,
+    'entity_id': 'sensor.name_video_width',
+    'last_changed': <ANY>,
+    'last_reported': <ANY>,
+    'last_updated': <ANY>,
+    'state': '3840',
   })
 # ---

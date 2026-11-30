@@ -91,6 +91,31 @@
           "hlg": "HLG",
           "sdr": "SDR"
         }
+      },
+      "hdr_hint": {
+        "name": "HDR hint"
+      },
+      "screen_resolution": {
+        "name": "Screen resolution"
+      },
+      "video_codec": {
+        "name": "Video codec"
+      },
+      "video_height": {
+        "name": "Video height"
+      },
+      "video_resolution": {
+        "name": "Video resolution",
+        "state": {
+          "1080p": "1080p",
+          "480p": "480p",
+          "4k": "4K",
+          "720p": "720p",
+          "sd": "SD"
+        }
+      },
+      "video_width": {
+        "name": "Video width"
       }
     }
   },

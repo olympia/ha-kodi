@@ -68,9 +68,7 @@ rules:
   entity-device-class:
     status: todo
     comment: The media player sets no device class.
-  entity-disabled-by-default:
-    status: exempt
-    comment: The media player and the dynamic range sensor are the main entities of Kodi.
+  entity-disabled-by-default: done
   entity-translations: done
   exception-translations: done
   icon-translations: done

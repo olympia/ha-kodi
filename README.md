@@ -16,6 +16,13 @@ It is the Kodi integration of the Home Assistant Core dev branch with:
 - a description for every field of the setup, with the current names of the Kodi settings
 - `kodi.add_to_playlist` raises an error for input it can not use, like a name that matches nothing in the music library, where it used to add the first item of the library
 - a **Dynamic range** sensor with the HDR format of the video Kodi plays: `sdr`, `hdr10`, `hdr10plus`, `dolbyvision` or `hlg`. It reads the format from the video player of Kodi, so it also works for files that are not in the library. It is `sdr` while no video plays and unknown while Kodi is off or cannot be reached. Without WebSocket it is polled every 10 seconds.
+- sensors of the video Kodi plays, read the same way and at the same times as the dynamic range, and unknown while no video plays:
+  - **Video resolution**: `4k`, `1080p`, `720p`, `480p` or `sd`. The width or the height decides, so a 3840x1608 film is `4k`, as in the mediainfo bridge add-on.
+  - **HDR hint**: the HDR formats named in the file name or in the name of its folder, like `dolbyvision, hdr10plus`, or `none`. Kodi 21 reports HDR10+ as `hdr10` and does not report the HDR10 layer of a Dolby Vision file, the hint shows what the release says.
+  - **Screen resolution**: the resolution of the display, like `3840x2160` (diagnostic).
+  - **Video codec**, **Video width** and **Video height** (diagnostic, disabled by default).
+
+  These cover what the mediainfo bridge add-on sends in its `kodi_keypress` events, except the title and the file.
 - the `dynamic_range` attribute of the media player is deprecated. A repair issue asks you to move your automations, scripts and templates to the sensor, because the attribute will be removed in June 2027, with Home Assistant 2027.6.
 
 The [roadmap](#roadmap) lists what comes next.
@@ -76,7 +83,6 @@ Each item is a separate change, in the order of the planned core pull requests:
 - the media player becomes unavailable when Kodi is unreachable
 - errors of media player commands and actions are raised instead of only logged
 - a reconfigure step to change the host, port and other settings of a Kodi
-- more sensors of what Kodi plays, like the video resolution and the HDR formats named in the file name
 - strict typing
 
 ## Development

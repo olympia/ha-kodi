@@ -6,6 +6,27 @@
         "state": {
           "sdr": "mdi:hdr-off"
         }
+      },
+      "hdr_hint": {
+        "default": "mdi:tag-text-outline"
+      },
+      "screen_resolution": {
+        "default": "mdi:monitor-screenshot"
+      },
+      "video_codec": {
+        "default": "mdi:file-video"
+      },
+      "video_height": {
+        "default": "mdi:arrow-expand-vertical"
+      },
+      "video_resolution": {
+        "default": "mdi:video-high-definition",
+        "state": {
+          "4k": "mdi:video-4k-box"
+        }
+      },
+      "video_width": {
+        "default": "mdi:arrow-expand-horizontal"
       }
     }
   },
