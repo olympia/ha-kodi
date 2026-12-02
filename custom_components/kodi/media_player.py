@@ -39,6 +39,8 @@ from .const import DOMAIN, EVENT_TURN_OFF, EVENT_TURN_ON
 
 _LOGGER = logging.getLogger(__name__)
 
+PARALLEL_UPDATES = 0
+
 EVENT_KODI_CALL_METHOD_RESULT = "kodi_call_method_result"
 
 # https://github.com/xbmc/xbmc/blob/master/xbmc/media/MediaType.h
