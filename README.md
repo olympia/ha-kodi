@@ -12,11 +12,13 @@ It is the Kodi integration of the Home Assistant Core dev branch with:
 - the connection to Kodi owned by the config entry instead of the media player, which closes the connection on unload and on stop, and no longer reconnects an entry that was unloaded during startup
 - a check of the username and password at setup, after a failed poll of an entry without WebSocket, and while the WebSocket is connected, with at most one HTTP ping a minute; when the web server of Kodi rejects them, Home Assistant asks for new credentials
 - one info message when Kodi becomes unavailable and one when it is available again, so a restart of Kodi no longer leaves a warning in the log
+- the media player is unavailable while Kodi is off or cannot be reached, unless an automation uses the **Turn on** device trigger of the Kodi device, or a script waits for it: then it is off, as before, and turning it on runs that automation. The `kodi.turn_on` event is still fired, but an automation on that event does not keep the media player available. Home Assistant skips the actions of an unavailable media player, so they no longer report that Kodi is off
+- over WebSocket a lost connection makes Kodi unavailable at once, and not only at the next check 10 seconds later
 - the setup refuses a Kodi that is already set up at the same host and port, and discovery leaves a Kodi alone that was added by hand at the address it announces
 - a description for every field of the setup, with the current names of the Kodi settings
 - `kodi.add_to_playlist` raises an error for input it can not use, like a name that matches nothing in the music library, where it used to add the first item of the library
-- a **Dynamic range** sensor with the HDR format of the video Kodi plays: `sdr`, `hdr10`, `hdr10plus`, `dolbyvision` or `hlg`. It reads the format from the video player of Kodi, so it also works for files that are not in the library. It is `sdr` while no video plays and unknown while Kodi is off or cannot be reached. Without WebSocket it is polled every 10 seconds.
-- sensors of the video Kodi plays, read the same way and at the same times as the dynamic range, and unknown while no video plays:
+- a **Dynamic range** sensor with the HDR format of the video Kodi plays: `sdr`, `hdr10`, `hdr10plus`, `dolbyvision` or `hlg`. It reads the format from the video player of Kodi, so it also works for files that are not in the library. It is `sdr` while no video plays and unavailable while Kodi is off or cannot be reached. Without WebSocket it is polled every 10 seconds.
+- sensors of the video Kodi plays, read the same way and at the same times as the dynamic range, unknown while no video plays and unavailable while Kodi is off or cannot be reached:
   - **Video resolution**: `4k`, `1080p`, `720p`, `480p` or `sd`. The width or the height decides, so a 3840x1608 film is `4k`, as in the mediainfo bridge add-on.
   - **HDR hint**: the HDR formats named in the file name or in the name of its folder, like `dolbyvision, hdr10plus`, or `none`. Kodi 21 reports HDR10+ as `hdr10` and does not report the HDR10 layer of a Dolby Vision file, the hint shows what the release says.
   - **Screen resolution**: the resolution of the display, like `3840x2160` (diagnostic).
@@ -80,7 +82,6 @@ To go back to the built-in Kodi integration:
 
 Each item is a separate change, in the order of the planned core pull requests:
 
-- the media player becomes unavailable when Kodi is unreachable
 - errors of media player commands and actions are raised instead of only logged
 - a reconfigure step to change the host, port and other settings of a Kodi
 - strict typing

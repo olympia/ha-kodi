@@ -94,6 +94,9 @@ class KodiConnectionManager:
                 self.connection.subscribe(notification, self._async_on_quit)
                 for notification in SYSTEM_NOTIFICATIONS
             ]
+            self._unsubscribe.append(
+                self.connection.on_disconnect(self._async_on_disconnect)
+            )
         # Over WebSocket the watchdog connects later, and logs if that fails too
         with suppress(CannotConnectError, TransportError, ProtocolError):
             await self._async_connect()
@@ -209,20 +212,26 @@ class KodiConnectionManager:
         await self.connection.close()
 
     @callback
+    def _async_on_disconnect(self, error: BaseException | None) -> None:
+        """Report a lost connection at once, the watchdog connects again."""
+        self.async_log_unavailable(error)
+        self._async_set_version(None)
+
+    @callback
     def _async_set_version(self, version: str | None) -> None:
         self.version = version
         for listener in list(self._listeners):
             listener()
 
     @callback
-    def async_log_unavailable(self, error: Exception) -> None:
+    def async_log_unavailable(self, error: BaseException | None) -> None:
         """Log the first failure of an outage."""
         if not self._unavailable_logged:
             self._unavailable_logged = True
             _LOGGER.info(
                 "Kodi at %s is unavailable: %s",
                 self.entry.data[CONF_HOST],
-                _error_text(error),
+                _error_text(error) if error else "Connection lost",
             )
 
     @callback

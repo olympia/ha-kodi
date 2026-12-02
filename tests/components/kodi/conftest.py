@@ -119,6 +119,30 @@ def mock_connection(
         return unsubscribe
 
     connection.subscribe.side_effect = subscribe
+    disconnect_callbacks: list[Callable[[BaseException | None], None]] = []
+
+    def on_disconnect(
+        callback: Callable[[BaseException | None], None],
+    ) -> Callable[[], None]:
+        if not can_subscribe:
+            raise NotImplementedError
+        disconnect_callbacks.append(callback)
+
+        def remove() -> None:
+            if callback in disconnect_callbacks:
+                disconnect_callbacks.remove(callback)
+
+        return remove
+
+    connection.on_disconnect.side_effect = on_disconnect
+
+    def lose_connection(error: BaseException | None = None) -> None:
+        """Drop the connection as a lost network or Kodi do, without close()."""
+        connection.connected = False
+        for callback in disconnect_callbacks:
+            callback(error)
+
+    connection.lose_connection = lose_connection
 
     async def close() -> None:
         connection.connected = False

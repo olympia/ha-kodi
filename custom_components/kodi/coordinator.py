@@ -104,7 +104,7 @@ class KodiStreamCoordinator(DataUpdateCoordinator[KodiStreamData | None]):
 
     @callback
     def _async_on_stop(self, sender: str, data: Any) -> None:
-        # The state stays unknown while Kodi is off
+        # The sensors stay unavailable while Kodi is off
         if self._manager.version is None:
             return
         self._generation += 1

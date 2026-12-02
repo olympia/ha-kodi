@@ -26,6 +26,7 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.network import is_internal_request
+from homeassistant.helpers.trigger import PluggableAction
 from homeassistant.util import dt as dt_util
 
 from .browse_media import (
@@ -36,6 +37,7 @@ from .browse_media import (
 )
 from .connection import KodiConfigEntry, _error_text
 from .const import DOMAIN, EVENT_TURN_OFF, EVENT_TURN_ON
+from .device_trigger import async_get_turn_on_trigger
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -184,6 +186,9 @@ class KodiEntity(MediaPlayerEntity):
         self._app_properties = {}
         self._media_position_updated_at = None
         self._media_position = None
+        self._turn_on_action = PluggableAction(self.async_write_ha_state)
+        # Over HTTP the poll tells whether Kodi can be reached
+        self._poll_failed = False
 
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, uid)},
@@ -254,6 +259,16 @@ class KodiEntity(MediaPlayerEntity):
 
     @property
     @override
+    def available(self) -> bool:
+        """Return if Kodi can be reached, or an automation can turn it on."""
+        if self._connection.can_subscribe:
+            reachable = self._manager.version is not None
+        else:
+            reachable = not self._poll_failed
+        return reachable or bool(self._turn_on_action)
+
+    @property
+    @override
     def state(self) -> MediaPlayerState:
         """Return the state of the device."""
         if self._kodi_is_off:
@@ -270,6 +285,13 @@ class KodiEntity(MediaPlayerEntity):
     @override
     async def async_added_to_hass(self) -> None:
         """Subscribe to the notifications of Kodi."""
+        if (entry := self.registry_entry) and entry.device_id:
+            self.async_on_remove(
+                self._turn_on_action.async_register(
+                    self.hass, async_get_turn_on_trigger(entry.device_id)
+                )
+            )
+
         if not self._connection.can_subscribe:
             return
 
@@ -314,8 +336,19 @@ class KodiEntity(MediaPlayerEntity):
         try:
             await self._async_refresh()
         except (TransportError, ProtocolError) as error:
-            # Kodi becoming unavailable is logged once, by the watchdog or the poll
+            if not self._connection.can_subscribe:
+                self._manager.async_log_unavailable(error)
+                self._manager.async_check_credentials()
+                self._poll_failed = True
+                self._reset_state()
+            # The outage is logged once, not for each failed refresh
             _LOGGER.debug("Error refreshing %s: %s", self.entity_id, _error_text(error))
+            return
+
+        # Only over HTTP does the poll decide whether Kodi is available
+        if not self._connection.can_subscribe:
+            self._manager.async_log_available()
+            self._poll_failed = False
 
     async def _async_refresh(self) -> None:
         """Retrieve the state of Kodi and of the playing item."""
@@ -328,21 +361,9 @@ class KodiEntity(MediaPlayerEntity):
         # The replies of a refresh that started before the reset are dropped.
         generation = self._state_generation
 
-        try:
-            players = await self._kodi.get_players()
-        except (TransportError, ProtocolError) as error:
-            if not self._connection.can_subscribe:
-                self._manager.async_log_unavailable(error)
-                self._manager.async_check_credentials()
-                self._reset_state()
-            raise
-
+        players = await self._kodi.get_players()
         if generation != self._state_generation:
             return
-
-        # Over WebSocket the watchdog decides whether Kodi is available
-        if not self._connection.can_subscribe:
-            self._manager.async_log_available()
 
         if not players:
             self._reset_state(players)
@@ -551,6 +572,8 @@ class KodiEntity(MediaPlayerEntity):
         """Turn the media player on."""
         _LOGGER.debug("Firing event to turn on device")
         self.hass.bus.async_fire(EVENT_TURN_ON, {ATTR_ENTITY_ID: self.entity_id})
+        if self._turn_on_action:
+            await self._turn_on_action.async_run(self.hass, self._context)
 
     @override
     async def async_turn_off(self) -> None:

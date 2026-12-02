@@ -32,9 +32,7 @@ rules:
     status: exempt
     comment: The integration has no options flow.
   docs-installation-parameters: done
-  entity-unavailable:
-    status: todo
-    comment: The media player reports off when Kodi cannot be reached, also when no turn on automation exists.
+  entity-unavailable: done
   integration-owner: done
   log-when-unavailable: done
   parallel-updates: done

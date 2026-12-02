@@ -18,7 +18,7 @@ from pytest_homeassistant.common import (
 from syrupy.assertion import SnapshotAssertion
 
 from custom_components.kodi.const import DOMAIN
-from homeassistant.const import CONF_NAME, STATE_UNKNOWN, Platform
+from homeassistant.const import CONF_NAME, STATE_UNAVAILABLE, STATE_UNKNOWN, Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.setup import async_setup_component
@@ -272,19 +272,19 @@ async def test_sdr_without_video(
 
 
 @websocket
-async def test_unknown_while_kodi_is_off(
+async def test_unavailable_while_kodi_is_off(
     hass: HomeAssistant,
     mock_config_entry: MockConfigEntry,
     mock_connection: MagicMock,
     mock_kodi: MagicMock,
 ) -> None:
-    """Test the dynamic range is unknown while Kodi is off."""
+    """Test the dynamic range is unavailable while Kodi is off."""
     mock_connection.connected = False
     await set_video(hass, mock_kodi, "hdr10")
 
     await setup_integration(hass, mock_config_entry)
 
-    assert hass.states.get(ENTITY_ID).state == STATE_UNKNOWN
+    assert hass.states.get(ENTITY_ID).state == STATE_UNAVAILABLE
     mock_kodi.get_players.assert_not_awaited()
 
 
@@ -307,7 +307,7 @@ async def test_unknown_while_kodi_is_off(
         ),
     ],
 )
-async def test_unknown_after_failed_refresh(
+async def test_unavailable_after_failed_refresh(
     hass: HomeAssistant,
     mock_config_entry: MockConfigEntry,
     mock_kodi: MagicMock,
@@ -316,14 +316,14 @@ async def test_unknown_after_failed_refresh(
     error: Exception,
     error_text: str,
 ) -> None:
-    """Test the dynamic range is unknown when Kodi does not answer, logged at debug."""
+    """Test the dynamic range is unavailable when Kodi does not answer."""
     caplog.set_level(logging.DEBUG, logger=COORDINATOR_LOGGER)
     await set_video(hass, mock_kodi, "hdr10")
     getattr(mock_kodi, request_name).side_effect = error
 
     await setup_integration(hass, mock_config_entry)
 
-    assert hass.states.get(ENTITY_ID).state == STATE_UNKNOWN
+    assert hass.states.get(ENTITY_ID).state == STATE_UNAVAILABLE
     records = [record for record in caplog.records if record.name == COORDINATOR_LOGGER]
     assert {record.levelno for record in records} == {logging.DEBUG}
     assert f"Error reading the streams of name: {error_text}" in [
@@ -427,7 +427,7 @@ async def test_sdr_after_stop_following_failed_refresh(
     await set_video(hass, mock_kodi, "hdr10")
     mock_kodi.get_stream_info.side_effect = TransportError("Connection lost")
     await setup_integration(hass, mock_config_entry)
-    assert hass.states.get(ENTITY_ID).state == STATE_UNKNOWN
+    assert hass.states.get(ENTITY_ID).state == STATE_UNAVAILABLE
 
     await stop_playback(mock_connection)
     await hass.async_block_till_done()
@@ -436,13 +436,13 @@ async def test_sdr_after_stop_following_failed_refresh(
 
 
 @websocket
-async def test_unknown_after_quit(
+async def test_unavailable_after_quit(
     hass: HomeAssistant,
     mock_config_entry: MockConfigEntry,
     mock_connection: MagicMock,
     mock_kodi: MagicMock,
 ) -> None:
-    """Test the dynamic range is unknown after Kodi quits, also after its OnStop."""
+    """Test the dynamic range is unavailable after Kodi quits, also after OnStop."""
     await set_video(hass, mock_kodi, "hdr10")
     await setup_integration(hass, mock_config_entry)
 
@@ -450,7 +450,7 @@ async def test_unknown_after_quit(
     await stop_playback(mock_connection)
     await hass.async_block_till_done()
 
-    assert hass.states.get(ENTITY_ID).state == STATE_UNKNOWN
+    assert hass.states.get(ENTITY_ID).state == STATE_UNAVAILABLE
 
 
 @websocket
@@ -458,7 +458,7 @@ async def test_unknown_after_quit(
     ("notification", "expected_state"),
     [
         pytest.param(stop_playback, "sdr", id="stop"),
-        pytest.param(quit_kodi, STATE_UNKNOWN, id="quit"),
+        pytest.param(quit_kodi, STATE_UNAVAILABLE, id="quit"),
     ],
 )
 async def test_reset_during_refresh(
@@ -527,7 +527,7 @@ async def test_stop_during_refresh_after_reconnect(
     async_fire_time_changed(hass)
     async with asyncio.timeout(5):
         await requested.wait()
-        assert hass.states.get(ENTITY_ID).state == STATE_UNKNOWN
+        assert hass.states.get(ENTITY_ID).state == STATE_UNAVAILABLE
         await stop_playback(mock_connection)
         assert hass.states.get(ENTITY_ID).state == "sdr"
         replied.set()
@@ -549,7 +549,7 @@ async def test_stop_during_refresh_after_reconnect(
     [
         pytest.param(stream_info("hdr10"), "hdr10", id="read"),
         pytest.param(
-            ProtocolError(-32602, "Invalid params.", {}), STATE_UNKNOWN, id="failed"
+            ProtocolError(-32602, "Invalid params.", {}), STATE_UNAVAILABLE, id="failed"
         ),
     ],
 )
@@ -616,7 +616,7 @@ async def test_refresh_after_reconnect(
     await setup_integration(hass, mock_config_entry)
     await quit_kodi(mock_connection)
     await hass.async_block_till_done()
-    assert hass.states.get(ENTITY_ID).state == STATE_UNKNOWN
+    assert hass.states.get(ENTITY_ID).state == STATE_UNAVAILABLE
     mock_kodi.get_stream_info.return_value = stream_info("hlg")
 
     await advance_time(hass, freezer, WATCHDOG_INTERVAL)
@@ -690,7 +690,7 @@ async def test_poll(
     await setup_integration(hass, mock_config_entry)
     # The coordinator can schedule the poll up to a second early
     await advance_time(hass, freezer, SCAN_INTERVAL - timedelta(seconds=2))
-    assert hass.states.get(ENTITY_ID).state == STATE_UNKNOWN
+    assert hass.states.get(ENTITY_ID).state == STATE_UNAVAILABLE
     mock_kodi.get_players.assert_not_awaited()
 
     await advance_time(hass, freezer, timedelta(seconds=2))
@@ -702,7 +702,7 @@ async def test_poll(
 
     mock_kodi.get_players.side_effect = TransportError("Connection refused")
     await advance_time(hass, freezer, SCAN_INTERVAL)
-    assert hass.states.get(ENTITY_ID).state == STATE_UNKNOWN
+    assert hass.states.get(ENTITY_ID).state == STATE_UNAVAILABLE
 
 
 @pytest.mark.parametrize(
@@ -990,13 +990,13 @@ async def test_stream_sensors_unknown_without_video(
 
 @websocket
 @pytest.mark.usefixtures("entity_registry_enabled_by_default")
-async def test_stream_sensors_unknown_while_kodi_is_off(
+async def test_stream_sensors_unavailable_while_kodi_is_off(
     hass: HomeAssistant,
     mock_config_entry: MockConfigEntry,
     mock_connection: MagicMock,
     mock_kodi: MagicMock,
 ) -> None:
-    """Test the stream sensors are unknown while Kodi is off."""
+    """Test the stream sensors are unavailable while Kodi is off."""
     mock_connection.connected = False
     await set_video(hass, mock_kodi, "hdr10")
 
@@ -1004,4 +1004,4 @@ async def test_stream_sensors_unknown_while_kodi_is_off(
 
     assert {
         entity_id: hass.states.get(entity_id).state for entity_id in STREAM_SENSOR_IDS
-    } == dict.fromkeys(STREAM_SENSOR_IDS, STATE_UNKNOWN)
+    } == dict.fromkeys(STREAM_SENSOR_IDS, STATE_UNAVAILABLE)

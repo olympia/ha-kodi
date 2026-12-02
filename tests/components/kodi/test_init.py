@@ -463,6 +463,13 @@ def reauth_flows(hass: HomeAssistant, entry: MockConfigEntry) -> list[ConfigFlow
         pytest.param(None, True, False, id="accepted"),
     ],
 )
+@pytest.mark.parametrize(
+    "poll_error",
+    [
+        pytest.param(TransportError("Timeout"), id="poll_transport_error"),
+        pytest.param(ProtocolError(-32603, "Internal error"), id="poll_protocol_error"),
+    ],
+)
 @pytest.mark.usefixtures("mock_connection")
 async def test_failed_poll_checks_credentials(
     hass: HomeAssistant,
@@ -473,10 +480,11 @@ async def test_failed_poll_checks_credentials(
     side_effect: type[Exception] | Exception | None,
     return_value: bool | None,
     reauth: bool,
+    poll_error: Exception,
 ) -> None:
     """Test a failed poll starts reauthentication only for rejected credentials."""
     await setup_integration(hass, mock_config_entry)
-    mock_kodi.get_players.side_effect = TransportError("Timeout")
+    mock_kodi.get_players.side_effect = poll_error
     mock_http_kodi.ping.side_effect = side_effect
     mock_http_kodi.ping.return_value = return_value
 

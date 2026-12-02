@@ -85,6 +85,7 @@ async def test_if_fires_on_state_change(
                         "data_template": {
                             "some": (
                                 "turn_on - {{ trigger.entity_id }} - {{ trigger.id}}"
+                                " - {{ trigger.description }}"
                             )
                         },
                     },
@@ -120,7 +121,10 @@ async def test_if_fires_on_state_change(
 
     await hass.async_block_till_done()
     assert len(service_calls) == 2
-    assert service_calls[1].data["some"] == f"turn_on - {kodi_media_player} - 0"
+    assert (
+        service_calls[1].data["some"]
+        == f"turn_on - {kodi_media_player} - 0 - kodi.turn_on"
+    )
 
     await hass.services.async_call(
         MP_DOMAIN,

@@ -2,7 +2,7 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, override
+from typing import TYPE_CHECKING, Any, override
 
 from homeassistant.components.sensor import (
     SensorDeviceClass,
@@ -161,8 +161,14 @@ class KodiSensorEntity(KodiCoordinatorEntity, SensorEntity):
 
     @property
     @override
+    def available(self) -> bool:
+        """Return if Kodi is on and answered the last refresh."""
+        return super().available and self.coordinator.data is not None
+
+    @property
+    @override
     def native_value(self) -> StateType:
-        """Return the state of the sensor, None while Kodi is off."""
-        if (data := self.coordinator.data) is None:
-            return None
-        return self.entity_description.value_fn(data)
+        """Return the state of the sensor."""
+        if TYPE_CHECKING:
+            assert self.coordinator.data is not None
+        return self.entity_description.value_fn(self.coordinator.data)
