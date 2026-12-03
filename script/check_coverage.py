@@ -1,8 +1,7 @@
 """Check the test coverage of every module of the integration.
 
 Run it after pytest wrote coverage.json, see the CI workflow. Every module
-needs 95%, the config flow 100%. The modules below start lower, as taken over
-from core. Their minimum is the coverage they have now, so it can only go up.
+needs 95%, the config flow 100%, and a module missing from the report fails.
 """
 
 import json
@@ -11,10 +10,7 @@ import sys
 
 DEFAULT_MINIMUM = 95.0
 MINIMUM = {
-    "custom_components/kodi/browse_media.py": 22.0,
     "custom_components/kodi/config_flow.py": 100.0,
-    "custom_components/kodi/media_player.py": 69.9,
-    "custom_components/kodi/notify.py": 92.3,
 }
 
 
@@ -25,8 +21,9 @@ def main() -> int:
         name: data["summary"]["percent_covered"]
         for name, data in report["files"].items()
     }
+    modules = {path.as_posix() for path in Path("custom_components/kodi").glob("*.py")}
     failed = False
-    for name in sorted(measured.keys() | MINIMUM.keys()):
+    for name in sorted(measured.keys() | modules):
         if name not in measured:
             print(f"{name}: no coverage measured")
             failed = True

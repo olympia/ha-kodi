@@ -261,3 +261,27 @@ async def test_background_notify_error_keeps_the_credentials_out_of_the_log(
         )
     ]
     assert "dXNlcjpwYXNz" not in caplog.text
+
+
+async def test_host_with_a_scheme(
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Test a host given with http:// is used without it and logs a warning."""
+    config = {NOTIFY_DOMAIN: {**NOTIFY_CONFIG[NOTIFY_DOMAIN], "host": "http://1.1.1.1"}}
+
+    with patch("jsonrpc_async.Server", return_value=AsyncMock()) as server:
+        assert await async_setup_component(hass, NOTIFY_DOMAIN, config)
+        await hass.async_block_till_done()
+
+    assert server.call_args.args[0] == "http://1.1.1.1:8080/jsonrpc"
+    assert [
+        (record.levelno, record.getMessage())
+        for record in caplog.records
+        if record.name == "custom_components.kodi.notify"
+    ] == [
+        (
+            logging.WARNING,
+            "Kodi host name should no longer contain http:// See updated "
+            "definitions here: https://www.home-assistant.io/integrations/kodi/",
+        )
+    ]

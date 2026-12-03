@@ -8,6 +8,7 @@ from http import HTTPStatus
 import logging
 import math
 from operator import attrgetter
+from pathlib import Path
 import sys
 from typing import Any
 from unittest.mock import MagicMock, call, patch
@@ -25,6 +26,7 @@ from pytest_homeassistant.common import (
     async_load_json_object_fixture,
     snapshot_platform,
 )
+from pytest_homeassistant.test_util.aiohttp import AiohttpClientMocker
 from pytest_homeassistant.typing import ClientSessionGenerator, WebSocketGenerator
 from syrupy.assertion import SnapshotAssertion
 from syrupy.filters import props
@@ -45,6 +47,7 @@ from homeassistant.components.media_player import (
     ATTR_MEDIA_VOLUME_MUTED,
     SCAN_INTERVAL,
     BrowseError,
+    MediaClass,
     MediaPlayerState,
     MediaType,
 )
@@ -59,6 +62,7 @@ from homeassistant.const import (
     Platform,
 )
 from homeassistant.core import Context, CoreState, HomeAssistant, ServiceCall
+from homeassistant.core_config import async_process_ha_core_config
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.setup import async_setup_component
@@ -4491,3 +4495,585 @@ async def test_lost_connection_after_unload(
     await hass.async_block_till_done()
 
     assert "is unavailable" not in caplog.text
+
+
+LIBRARY_FOLDERS = [
+    ("Music", "library_music", ""),
+    ("Movies", MediaType.MOVIE, ""),
+    ("TV shows", MediaType.TVSHOW, ""),
+    ("Channels", MediaType.CHANNEL, ""),
+]
+MEDIA_SOURCE_ID = "media-source://media_source/local/."
+
+
+async def setup_media_source(hass: HomeAssistant, tmp_path: Path) -> None:
+    """Set up the media sources with one local media folder."""
+    (tmp_path / "media").mkdir()
+    hass.config.media_dirs = {"local": str(tmp_path / "media")}
+    assert await async_setup_component(hass, "media_source", {})
+
+
+def sent_fields(
+    item: dict[str, Any], fields: list[str], properties: list[str] | None
+) -> dict[str, Any]:
+    """Return the fields of an item that Kodi sends.
+
+    Kodi always sends the label and the fields given here, such as the ID
+    or the artist name, the other fields only when they are asked for.
+    """
+    sent = {"label", *fields, *(properties or [])}
+    return {name: value for name, value in item.items() if name in sent}
+
+
+def kodi_list(
+    key: str, fields: list[str], items: list[dict[str, Any]]
+) -> Callable[..., Awaitable[dict[str, Any]]]:
+    """Answer a Kodi list request with the fields Kodi sends."""
+
+    async def reply(
+        properties: list[str] | None = None, **kwargs: Any
+    ) -> dict[str, Any]:
+        rows = [sent_fields(item, fields, properties) for item in items]
+        return {key: rows, "limits": {"start": 0, "end": len(rows), "total": len(rows)}}
+
+    return reply
+
+
+def kodi_details(
+    key: str, fields: list[str], details: dict[str, Any]
+) -> Callable[..., Awaitable[dict[str, Any]]]:
+    """Answer a Kodi details request with the fields Kodi sends."""
+
+    async def reply(
+        properties: list[str] | None = None, **kwargs: Any
+    ) -> dict[str, Any]:
+        return {key: sent_fields(details, fields, properties)}
+
+    return reply
+
+
+EXAMPLE_ALBUMS = kodi_list(
+    "albums",
+    ["albumid"],
+    [{"albumid": 3, "label": "Example Album", "thumbnail": "", "art": {}}],
+)
+
+
+@pytest.mark.usefixtures("mock_connection", "mock_kodi")
+@pytest.mark.parametrize(
+    ("data", "sources", "source_children"),
+    [
+        pytest.param({}, [], [("media", "", MEDIA_SOURCE_ID)], id="no_type"),
+        pytest.param(
+            {ATTR_MEDIA_CONTENT_TYPE: "library", ATTR_MEDIA_CONTENT_ID: ""},
+            [],
+            [("media", "", MEDIA_SOURCE_ID)],
+            id="library",
+        ),
+        pytest.param(
+            {},
+            ["image_upload"],
+            [
+                ("Image upload", MediaType.APP, "media-source://image_upload"),
+                ("My media", MediaType.APP, "media-source://media_source"),
+            ],
+            id="two_sources",
+        ),
+    ],
+)
+async def test_browse_media_library(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    tmp_path: Path,
+    data: dict[str, Any],
+    sources: list[str],
+    source_children: list[tuple[str, str, str]],
+) -> None:
+    """Test browsing the top lists the Kodi libraries and the media sources."""
+    await setup_media_source(hass, tmp_path)
+    for source in sources:
+        assert await async_setup_component(hass, source, {})
+    await setup_integration(hass, mock_config_entry)
+
+    result = await browse_media_action(hass, data)
+
+    assert result["title"] == "Media Library"
+    assert browsed_children(result) == [*LIBRARY_FOLDERS, *source_children]
+    assert {child["thumbnail"] for child in result["children"][:4]} == {
+        "/api/brands/integration/kodi/logo.png"
+    }
+
+
+@pytest.mark.usefixtures("mock_connection", "mock_kodi")
+async def test_browse_media_media_source(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    tmp_path: Path,
+) -> None:
+    """Test browsing a media source ID browses that folder of the media source."""
+    await setup_media_source(hass, tmp_path)
+    (tmp_path / "media" / "rock").mkdir()
+    (tmp_path / "media" / "rock" / "song.mp3").write_bytes(b"")
+    await setup_integration(hass, mock_config_entry)
+
+    result = await browse_media_action(
+        hass,
+        {
+            ATTR_MEDIA_CONTENT_TYPE: "app",
+            ATTR_MEDIA_CONTENT_ID: "media-source://media_source/local/rock",
+        },
+    )
+
+    assert result["title"] == "rock"
+    assert browsed_children(result) == [
+        ("song.mp3", "audio/mpeg", "media-source://media_source/local/rock/song.mp3")
+    ]
+
+
+@pytest.mark.usefixtures("mock_connection")
+@pytest.mark.parametrize(
+    ("media_type", "media_id", "replies", "title", "children"),
+    [
+        pytest.param(
+            "library_music",
+            "",
+            {},
+            "Music Library",
+            [
+                ("Albums", MediaType.ALBUM, "", False, True),
+                ("Artists", MediaType.ARTIST, "", False, True),
+            ],
+            id="music_library",
+        ),
+        pytest.param(
+            MediaType.ALBUM,
+            "",
+            {"get_albums": EXAMPLE_ALBUMS},
+            "Albums",
+            [("Example Album", MediaType.ALBUM, "3", True, True)],
+            id="albums",
+        ),
+        pytest.param(
+            MediaType.ALBUM,
+            "3",
+            {
+                "get_album_details": kodi_details(
+                    "albumdetails",
+                    ["albumid"],
+                    {
+                        "albumid": 3,
+                        "label": "Example Album",
+                        "thumbnail": "",
+                        "art": {},
+                    },
+                ),
+                "get_songs": kodi_list(
+                    "songs",
+                    ["songid"],
+                    [
+                        {
+                            "songid": 9,
+                            "label": "Example Song",
+                            "albumid": 3,
+                            "artist": ["Example Artist"],
+                            "duration": 215,
+                            "album": "Example Album",
+                            "thumbnail": "",
+                            "track": 1,
+                            "art": {},
+                        }
+                    ],
+                ),
+            },
+            "Example Album",
+            [("Example Song", MediaType.TRACK, "9", True, False)],
+            id="album",
+        ),
+        pytest.param(
+            MediaType.ARTIST,
+            "",
+            {
+                "get_artists": kodi_list(
+                    "artists",
+                    ["artistid", "artist"],
+                    [
+                        {
+                            "artistid": 2,
+                            "artist": "Example Artist",
+                            "label": "Example Artist",
+                            "thumbnail": "",
+                            "art": {},
+                        }
+                    ],
+                )
+            },
+            "Artists",
+            [("Example Artist", MediaType.ARTIST, "2", True, True)],
+            id="artists",
+        ),
+        pytest.param(
+            MediaType.ARTIST,
+            "2",
+            {
+                "get_albums": EXAMPLE_ALBUMS,
+                "get_artist_details": kodi_details(
+                    "artistdetails",
+                    ["artistid", "artist"],
+                    {
+                        "artistid": 2,
+                        "artist": "Example Artist",
+                        "label": "Example Artist",
+                        "thumbnail": "",
+                        "art": {},
+                    },
+                ),
+            },
+            "Example Artist",
+            [("Example Album", MediaType.ALBUM, "3", True, True)],
+            id="artist",
+        ),
+        pytest.param(
+            MediaType.TVSHOW,
+            "",
+            {
+                "get_tv_shows": kodi_list(
+                    "tvshows",
+                    ["tvshowid"],
+                    [
+                        {
+                            "tvshowid": 4,
+                            "label": "Example Show",
+                            "thumbnail": "",
+                            "art": {},
+                        }
+                    ],
+                )
+            },
+            "TV Shows",
+            [("Example Show", MediaType.TVSHOW, "4", False, True)],
+            id="tv_shows",
+        ),
+        pytest.param(
+            MediaType.TVSHOW,
+            "4",
+            {
+                "get_seasons": kodi_list(
+                    "seasons",
+                    ["seasonid"],
+                    [
+                        {
+                            "seasonid": 11,
+                            "label": "Season 1",
+                            "thumbnail": "",
+                            "season": 1,
+                            "tvshowid": 4,
+                            "art": {},
+                        }
+                    ],
+                ),
+                "get_tv_show_details": kodi_details(
+                    "tvshowdetails",
+                    ["tvshowid"],
+                    {
+                        "tvshowid": 4,
+                        "label": "Example Show",
+                        "thumbnail": "",
+                        "art": {},
+                    },
+                ),
+            },
+            "Example Show",
+            [("Season 1", MediaType.SEASON, "4/1", False, True)],
+            id="tv_show",
+        ),
+        pytest.param(
+            MediaType.CHANNEL,
+            "",
+            {
+                "get_channels": kodi_list(
+                    "channels",
+                    ["channelid"],
+                    [
+                        {
+                            "channelid": 5,
+                            "label": "Example TV",
+                            "thumbnail": "",
+                            "channeltype": "tv",
+                            "channel": "Example TV",
+                            "broadcastnow": {
+                                "broadcastid": 12,
+                                "title": "Example News",
+                            },
+                        }
+                    ],
+                )
+            },
+            "Channels",
+            [("Example TV - Example News", MediaType.CHANNEL, "5", True, False)],
+            id="channels",
+        ),
+    ],
+)
+async def test_browse_media_library_lists(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_kodi: MagicMock,
+    media_type: str,
+    media_id: str,
+    replies: dict[str, Any],
+    title: str,
+    children: list[tuple[str, str, str, bool, bool]],
+) -> None:
+    """Test browsing the music, TV show and channel libraries lists their items."""
+    for request, reply in replies.items():
+        getattr(mock_kodi, request).side_effect = reply
+    await setup_integration(hass, mock_config_entry)
+
+    result = await browse_media_action(
+        hass, {ATTR_MEDIA_CONTENT_TYPE: media_type, ATTR_MEDIA_CONTENT_ID: media_id}
+    )
+
+    assert result["title"] == title
+    assert [
+        (
+            child["title"],
+            child["media_content_type"],
+            child["media_content_id"],
+            child["can_play"],
+            child["can_expand"],
+        )
+        for child in result["children"]
+    ] == children
+
+
+@pytest.mark.usefixtures("mock_connection", "mock_kodi")
+async def test_browse_media_music_library_children_are_music(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+) -> None:
+    """Test the folders of the music library are shown as music."""
+    await setup_integration(hass, mock_config_entry)
+
+    result = await browse_media_action(
+        hass,
+        {ATTR_MEDIA_CONTENT_TYPE: "library_music", ATTR_MEDIA_CONTENT_ID: ""},
+    )
+
+    assert result["children_media_class"] == MediaClass.MUSIC
+    assert {child["media_class"] for child in result["children"]} == {
+        MediaClass.DIRECTORY
+    }
+
+
+@pytest.mark.usefixtures("mock_connection")
+async def test_browse_media_item_thumbnail_for_an_internal_client(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_kodi: MagicMock,
+) -> None:
+    """Test a browsed item gets the image URL of Kodi for an internal client."""
+    mock_kodi.get_movies.side_effect = kodi_list(
+        "movies",
+        ["movieid"],
+        [
+            {
+                "movieid": 7,
+                "label": "Example Movie",
+                "thumbnail": "image://thumb/",
+                "art": {"thumb": "image://thumb/"},
+            }
+        ],
+    )
+    await setup_integration(hass, mock_config_entry)
+
+    is_internal = "custom_components.kodi.media_player.is_internal_request"
+    with patch(is_internal, return_value=True):
+        result = await browse_media_action(
+            hass, {ATTR_MEDIA_CONTENT_TYPE: MediaType.MOVIE, ATTR_MEDIA_CONTENT_ID: ""}
+        )
+
+    assert [child["thumbnail"] for child in result["children"]] == [
+        mock_kodi.thumbnail_url("image://thumb/")
+    ]
+
+
+MOVIE_POSTERS = {7: {"poster": "image://poster/"}}
+
+
+async def movie_details(movie_id: int, properties: list[str]) -> dict[str, Any]:
+    """Answer the details of movie 1 without and of movie 7 with a poster."""
+    details = {
+        "movieid": movie_id,
+        "label": "Example Movie",
+        "thumbnail": "",
+        "art": MOVIE_POSTERS.get(movie_id, {}),
+    }
+    return {"moviedetails": sent_fields(details, ["movieid"], properties)}
+
+
+@pytest.mark.usefixtures("mock_connection")
+async def test_browse_image(
+    hass: HomeAssistant,
+    hass_client: ClientSessionGenerator,
+    aioclient_mock: AiohttpClientMocker,
+    mock_config_entry: MockConfigEntry,
+    mock_kodi: MagicMock,
+) -> None:
+    """Test the image of a browsed item is the image Kodi has for that item."""
+    mock_kodi.get_movie_details.side_effect = movie_details
+    aioclient_mock.get(
+        mock_kodi.thumbnail_url("image://poster/"),
+        content=b"poster",
+        headers={"Content-Type": "image/jpeg"},
+    )
+    await setup_integration(hass, mock_config_entry)
+    client = await hass_client()
+
+    response = await client.get(
+        f"/api/media_player_proxy/{ENTITY_ID}/browse_media/movie/7"
+    )
+
+    assert response.status == HTTPStatus.OK
+    assert await response.read() == b"poster"
+    assert response.content_type == "image/jpeg"
+
+
+@pytest.mark.usefixtures("mock_connection")
+async def test_browse_image_of_an_item_without_an_image(
+    hass: HomeAssistant,
+    hass_client: ClientSessionGenerator,
+    mock_config_entry: MockConfigEntry,
+    mock_kodi: MagicMock,
+) -> None:
+    """Test the image of a browsed item without an image is not found."""
+    mock_kodi.get_movie_details.side_effect = movie_details
+    await setup_integration(hass, mock_config_entry)
+    client = await hass_client()
+
+    response = await client.get(
+        f"/api/media_player_proxy/{ENTITY_ID}/browse_media/movie/1"
+    )
+
+    assert response.status == HTTPStatus.NOT_FOUND
+
+
+@pytest.mark.usefixtures("mock_connection")
+@pytest.mark.parametrize(
+    ("media_type", "media_id", "kodi_call"),
+    [
+        pytest.param(
+            "file",
+            "/storage/movie.mkv",
+            call.play_file("/storage/movie.mkv"),
+            id="file",
+        ),
+        pytest.param(
+            "directory",
+            "/storage/movies/",
+            call.play_directory("/storage/movies/"),
+            id="directory",
+        ),
+        pytest.param(
+            MediaType.MUSIC,
+            "http://music.example/song.mp3",
+            call.play_file("http://music.example/song.mp3"),
+            id="url",
+        ),
+    ],
+)
+async def test_play_media_path(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_kodi: MagicMock,
+    freezer: FrozenDateTimeFactory,
+    media_type: str,
+    media_id: str,
+    kodi_call: Any,
+) -> None:
+    """Test play_media sends a file, a folder or a URL to Kodi."""
+    set_idle(mock_kodi)
+    await setup_integration(hass, mock_config_entry)
+    await advance_time(hass, freezer, SCAN_INTERVAL)
+    mock_kodi.reset_mock()
+
+    await media_player_action(
+        hass,
+        "play_media",
+        {"media_content_type": media_type, "media_content_id": media_id},
+    )
+
+    assert mock_kodi.method_calls[0] == kodi_call
+
+
+@pytest.mark.usefixtures("mock_connection")
+async def test_play_media_relative_url(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_kodi: MagicMock,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Test play_media sends a path of Home Assistant as a full URL."""
+    await async_process_ha_core_config(
+        hass, {"internal_url": "http://example.local:8123"}
+    )
+    set_idle(mock_kodi)
+    await setup_integration(hass, mock_config_entry)
+    await advance_time(hass, freezer, SCAN_INTERVAL)
+    mock_kodi.reset_mock()
+
+    await media_player_action(
+        hass,
+        "play_media",
+        {"media_content_type": MediaType.MUSIC, "media_content_id": "/local/song.mp3"},
+    )
+
+    assert mock_kodi.method_calls[0] == call.play_file(
+        "http://example.local:8123/local/song.mp3"
+    )
+
+
+@pytest.mark.usefixtures("mock_connection")
+@pytest.mark.parametrize("media_type", [MediaType.MUSIC, MediaType.ALBUM])
+async def test_play_media_from_a_media_source(
+    hass: HomeAssistant,
+    hass_client_no_auth: ClientSessionGenerator,
+    mock_config_entry: MockConfigEntry,
+    mock_kodi: MagicMock,
+    freezer: FrozenDateTimeFactory,
+    tmp_path: Path,
+    media_type: str,
+) -> None:
+    """Test play_media sends a signed URL of a local media file to Kodi.
+
+    The URL serves the file without a login, as Kodi has none.
+    """
+    await async_process_ha_core_config(
+        hass, {"internal_url": "http://example.local:8123"}
+    )
+    await setup_media_source(hass, tmp_path)
+    (tmp_path / "media" / "song.mp3").write_bytes(b"example song")
+    set_idle(mock_kodi)
+    await setup_integration(hass, mock_config_entry)
+    await advance_time(hass, freezer, SCAN_INTERVAL)
+    mock_kodi.reset_mock()
+
+    await media_player_action(
+        hass,
+        "play_media",
+        {
+            "media_content_type": media_type,
+            "media_content_id": "media-source://media_source/local/song.mp3",
+        },
+    )
+
+    assert mock_kodi.method_calls[0][0] == "play_file"
+    url = urlsplit(mock_kodi.method_calls[0].args[0])
+    assert (url.scheme, url.netloc, url.path) == (
+        "http",
+        "example.local:8123",
+        "/media/local/song.mp3",
+    )
+    client = await hass_client_no_auth()
+    response = await client.get(f"{url.path}?{url.query}")
+    assert response.status == HTTPStatus.OK
+    assert await response.read() == b"example song"
