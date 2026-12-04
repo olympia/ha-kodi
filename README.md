@@ -17,6 +17,7 @@ It is the Kodi integration of the Home Assistant Core dev branch with:
 - the setup refuses a Kodi that is already set up at the same host and port, and discovery leaves a Kodi alone that was added by hand at the address it announces
 - a description for every field of the setup, with the current names of the Kodi settings
 - `kodi.add_to_playlist` raises an error for input it can not use, like a name that matches nothing in the music library, where it used to add the first item of the library
+- a search of the Kodi library for the `media_player.search_media` action and for the search and play sentences of Assist: movies, episodes, albums, artists, songs and TV shows whose title or name contains the text, at most 20 of each kind and in this order. Assist plays the first one.
 - a **Dynamic range** sensor with the HDR format of the video Kodi plays: `sdr`, `hdr10`, `hdr10plus`, `dolbyvision` or `hlg`. It reads the format from the video player of Kodi, so it also works for files that are not in the library. It is `sdr` while no video plays and unavailable while Kodi is off or cannot be reached. Without WebSocket it is polled every 10 seconds.
 - sensors of the video Kodi plays, read the same way and at the same times as the dynamic range, unknown while no video plays and unavailable while Kodi is off or cannot be reached:
   - **Video resolution**: `4k`, `1080p`, `720p`, `480p` or `sd`. The width or the height decides, so a 3840x1608 film is `4k`, as in the mediainfo bridge add-on.

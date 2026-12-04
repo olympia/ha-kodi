@@ -129,6 +129,9 @@
     "communication_error": {
       "message": "Could not communicate with {name} to run {func}."
     },
+    "empty_search_query": {
+      "message": "The search text is empty."
+    },
     "invalid_displaytime": {
       "message": "Display time {displaytime} is not a number of at least 1500 milliseconds."
     },

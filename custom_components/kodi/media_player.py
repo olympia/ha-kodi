@@ -14,10 +14,14 @@ from homeassistant.components import media_source
 from homeassistant.components.media_player import (
     BrowseError,
     BrowseMedia,
+    MediaClass,
     MediaPlayerEntity,
     MediaPlayerEntityFeature,
     MediaPlayerState,
     MediaType,
+    SearchError,
+    SearchMedia,
+    SearchMediaQuery,
     async_process_play_media_url,
 )
 from homeassistant.const import ATTR_ENTITY_ID, CONF_DEVICE_ID, CONF_NAME, CONF_TYPE
@@ -35,6 +39,7 @@ from .browse_media import (
     _season_ids,
     build_item_response,
     get_media_info,
+    item_payload,
     library_payload,
     media_source_content_filter,
 )
@@ -90,6 +95,17 @@ MAP_KODI_MEDIA_TYPES: dict[MediaType | str, str] = {
     MediaType.EPISODE: "episodeid",
 }
 VIDEO_PLAYLIST = 1
+# Media class, getter with its required arguments, list in the reply and field
+# searched, in the result order
+SEARCH_TYPES: list[tuple[MediaClass, str, tuple[None, ...], str, str]] = [
+    (MediaClass.MOVIE, "get_movies", (), "movies", "title"),
+    (MediaClass.EPISODE, "get_episodes", (None, None), "episodes", "title"),
+    (MediaClass.ALBUM, "get_albums", (), "albums", "album"),
+    (MediaClass.ARTIST, "get_artists", (), "artists", "artist"),
+    (MediaClass.TRACK, "get_songs", (), "songs", "title"),
+    (MediaClass.TV_SHOW, "get_tv_shows", (), "tvshows", "title"),
+]
+SEARCH_LIMIT = 20
 
 
 async def async_setup_entry(
@@ -163,6 +179,7 @@ class KodiEntity(MediaPlayerEntity):
         | MediaPlayerEntityFeature.PLAY
         | MediaPlayerEntityFeature.PLAY_MEDIA
         | MediaPlayerEntityFeature.PREVIOUS_TRACK
+        | MediaPlayerEntityFeature.SEARCH_MEDIA
         | MediaPlayerEntityFeature.SEEK
         | MediaPlayerEntityFeature.SHUFFLE_SET
         | MediaPlayerEntityFeature.STOP
@@ -892,13 +909,8 @@ class KodiEntity(MediaPlayerEntity):
                 best_rate = rate
         return best_index
 
-    @override
-    async def async_browse_media(
-        self,
-        media_content_type: MediaType | str | None = None,
-        media_content_id: str | None = None,
-    ) -> BrowseMedia:
-        """Implement the websocket media browsing helper."""
+    def _thumbnail_url_getter(self):
+        """Return the image URL getter of browse and search for this request."""
         is_internal = is_internal_request(self.hass)
 
         async def _get_thumbnail_url(
@@ -915,6 +927,62 @@ class KodiEntity(MediaPlayerEntity):
                 media_content_id,
                 media_image_id,
             )
+
+        return _get_thumbnail_url
+
+    @override
+    async def async_search_media(self, query: SearchMediaQuery) -> SearchMedia:
+        """Search the Kodi library by title, album or artist name."""
+        search_query = query.search_query.strip()
+        if not search_query:
+            raise _validation_error("empty_search_query")
+        searches = [
+            search
+            for search in SEARCH_TYPES
+            if not query.media_filter_classes or search[0] in query.media_filter_classes
+        ]
+
+        requests = [
+            asyncio.create_task(
+                getattr(self._kodi, getter)(
+                    *arguments,
+                    properties=["thumbnail", "art"],
+                    filter={
+                        "field": field,
+                        "operator": "contains",
+                        "value": search_query,
+                    },
+                    limits={"start": 0, "end": SEARCH_LIMIT},
+                )
+            )
+            for _, getter, arguments, _, field in searches
+        ]
+        try:
+            replies = await asyncio.gather(*requests)
+        except (TransportError, ProtocolError) as exc:
+            # The other requests would go on after the error, also after an unload
+            for request in requests:
+                request.cancel()
+            await asyncio.gather(*requests, return_exceptions=True)
+            raise _kodi_error(self, "async_search_media", exc, SearchError) from None
+
+        get_thumbnail_url = self._thumbnail_url_getter()
+        return SearchMedia(
+            result=[
+                await item_payload(item, get_thumbnail_url)
+                for (_, _, _, key, _), reply in zip(searches, replies, strict=True)
+                for item in reply.get(key, [])
+            ]
+        )
+
+    @override
+    async def async_browse_media(
+        self,
+        media_content_type: MediaType | str | None = None,
+        media_content_id: str | None = None,
+    ) -> BrowseMedia:
+        """Implement the websocket media browsing helper."""
+        _get_thumbnail_url = self._thumbnail_url_getter()
 
         if media_content_type in [None, "library"]:
             return await library_payload(self.hass)

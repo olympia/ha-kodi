@@ -50,6 +50,7 @@ from homeassistant.components.media_player import (
     MediaClass,
     MediaPlayerState,
     MediaType,
+    SearchError,
 )
 from homeassistant.const import (
     ATTR_ENTITY_ID,
@@ -64,7 +65,7 @@ from homeassistant.const import (
 from homeassistant.core import Context, CoreState, HomeAssistant, ServiceCall
 from homeassistant.core_config import async_process_ha_core_config
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
-from homeassistant.helpers import device_registry as dr, entity_registry as er
+from homeassistant.helpers import device_registry as dr, entity_registry as er, intent
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 
@@ -5411,3 +5412,403 @@ async def test_play_media_from_a_media_source(
     response = await client.get(f"{url.path}?{url.query}")
     assert response.status == HTTPStatus.OK
     assert await response.read() == b"example song"
+
+
+SEARCH_REPLIES = {
+    # Kodi gives its own order, which is not the order of the titles
+    "get_movies": ("movies", "movieid", [(9, "Other Example"), (3, "Example Movie")]),
+    "get_episodes": ("episodes", "episodeid", [(8, "Example Episode")]),
+    "get_albums": ("albums", "albumid", [(3, "Example Album")]),
+    "get_artists": ("artists", "artistid", [(4, "Example Artist")]),
+    "get_songs": ("songs", "songid", [(5, "Example Song")]),
+    "get_tv_shows": ("tvshows", "tvshowid", [(6, "Example Show")]),
+}
+SEARCH_RESULTS = {
+    "get_movies": [
+        ("Other Example", MediaType.MOVIE, "9"),
+        ("Example Movie", MediaType.MOVIE, "3"),
+    ],
+    "get_episodes": [("Example Episode", MediaType.EPISODE, "8")],
+    "get_albums": [("Example Album", MediaType.ALBUM, "3")],
+    "get_artists": [("Example Artist", MediaType.ARTIST, "4")],
+    "get_songs": [("Example Song", MediaType.TRACK, "5")],
+    "get_tv_shows": [("Example Show", MediaType.TVSHOW, "6")],
+}
+# The whole episode list asks for no TV show and season (None, None)
+SEARCH_ARGUMENTS = {"get_episodes": (None, None)}
+SEARCH_FIELDS = {
+    "get_movies": "title",
+    "get_episodes": "title",
+    "get_albums": "album",
+    "get_artists": "artist",
+    "get_songs": "title",
+    "get_tv_shows": "title",
+}
+
+
+def answer_searches(mock_kodi: MagicMock, found: bool = True) -> None:
+    """Let every library list of Kodi answer a search with its items or none."""
+    for getter, (key, id_field, found_items) in SEARCH_REPLIES.items():
+        items = [
+            {id_field: library_id, "label": label, "thumbnail": "", "art": {}}
+            for library_id, label in found_items
+        ]
+        reply = kodi_list(key, [id_field], items[: len(items) * found])
+
+        async def search_reply(
+            *args: Any, _reply: Callable[..., Awaitable[Any]] = reply, **kwargs: Any
+        ) -> Any:
+            return await _reply(**kwargs)
+
+        getattr(mock_kodi, getter).side_effect = search_reply
+
+
+async def search_media_action(
+    hass: HomeAssistant, data: dict[str, Any]
+) -> list[tuple[str, str, str]]:
+    """Search the Kodi media player and return title, type and ID of the results."""
+    response = await hass.services.async_call(
+        "media_player",
+        "search_media",
+        {ATTR_ENTITY_ID: ENTITY_ID, **data},
+        blocking=True,
+        return_response=True,
+    )
+    return [
+        (result.title, result.media_content_type, result.media_content_id)
+        for result in response[ENTITY_ID].result
+    ]
+
+
+@pytest.mark.usefixtures("mock_connection")
+@pytest.mark.parametrize(
+    "content",
+    [
+        pytest.param({}, id="no_content"),
+        pytest.param(
+            {"media_content_type": "album", "media_content_id": "5"}, id="album_given"
+        ),
+    ],
+)
+async def test_search_media_in_every_library_list(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_kodi: MagicMock,
+    content: dict[str, str],
+) -> None:
+    """Test a search asks every library list of Kodi and keeps the result order."""
+    answer_searches(mock_kodi)
+    await setup_integration(hass, mock_config_entry)
+
+    results = await search_media_action(hass, {"search_query": "  Example ", **content})
+
+    assert results == [
+        result
+        for getter_results in SEARCH_RESULTS.values()
+        for result in getter_results
+    ]
+    for getter, field in SEARCH_FIELDS.items():
+        getattr(mock_kodi, getter).assert_awaited_once_with(
+            *SEARCH_ARGUMENTS.get(getter, ()),
+            properties=["thumbnail", "art"],
+            filter={"field": field, "operator": "contains", "value": "Example"},
+            limits={"start": 0, "end": 20},
+        )
+
+
+@pytest.mark.usefixtures("mock_connection")
+@pytest.mark.parametrize(
+    ("media_classes", "getters"),
+    [
+        pytest.param(
+            [MediaClass.TRACK, MediaClass.ALBUM],
+            ["get_albums", "get_songs"],
+            id="album_and_track",
+        ),
+        pytest.param(
+            [MediaClass.CHANNEL, MediaClass.MOVIE], ["get_movies"], id="with_channel"
+        ),
+        pytest.param([MediaClass.CHANNEL], [], id="channel_only"),
+    ],
+)
+async def test_search_media_by_media_class(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_kodi: MagicMock,
+    media_classes: list[MediaClass],
+    getters: list[str],
+) -> None:
+    """Test a search asks only the library lists of the classes asked for."""
+    answer_searches(mock_kodi)
+    await setup_integration(hass, mock_config_entry)
+
+    results = await search_media_action(
+        hass, {"search_query": "Example", "media_filter_classes": media_classes}
+    )
+
+    assert results == [
+        result for getter in getters for result in SEARCH_RESULTS[getter]
+    ]
+    assert {
+        getter for getter in SEARCH_REPLIES if getattr(mock_kodi, getter).await_count
+    } == set(getters)
+
+
+@pytest.mark.usefixtures("mock_connection")
+async def test_search_media_without_results(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_kodi: MagicMock,
+) -> None:
+    """Test a search that Kodi finds nothing for returns no results."""
+    answer_searches(mock_kodi, found=False)
+    await setup_integration(hass, mock_config_entry)
+
+    assert await search_media_action(hass, {"search_query": "Nothing"}) == []
+
+
+@pytest.mark.usefixtures("mock_connection")
+@pytest.mark.parametrize("search_query", ["", "   "])
+async def test_search_media_rejects_an_empty_query(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_kodi: MagicMock,
+    search_query: str,
+) -> None:
+    """Test an empty search leaves Kodi alone."""
+    answer_searches(mock_kodi)
+    await setup_integration(hass, mock_config_entry)
+
+    with pytest.raises(ServiceValidationError) as exc_info:
+        await search_media_action(hass, {"search_query": search_query})
+
+    assert exc_info.value.translation_domain == DOMAIN
+    assert exc_info.value.translation_key == "empty_search_query"
+    assert not any(getattr(mock_kodi, getter).await_count for getter in SEARCH_REPLIES)
+
+
+@pytest.mark.usefixtures("mock_connection")
+@pytest.mark.parametrize(
+    ("error", "translation_key"),
+    [
+        (ProtocolError(-32602, "Invalid params.", {}), "kodi_error"),
+        (TransportError("Connection lost"), "communication_error"),
+    ],
+)
+async def test_search_media_kodi_error(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_kodi: MagicMock,
+    freezer: FrozenDateTimeFactory,
+    error: Exception,
+    translation_key: str,
+) -> None:
+    """Test a failed Kodi request of a search raises a translated SearchError."""
+    answer_searches(mock_kodi)
+    mock_kodi.get_songs.side_effect = error
+    set_idle(mock_kodi)
+    await setup_integration(hass, mock_config_entry)
+    await advance_time(hass, freezer, SCAN_INTERVAL)
+
+    with pytest.raises(SearchError) as exc_info:
+        await search_media_action(hass, {"search_query": "Example"})
+
+    assert exc_info.value.translation_domain == DOMAIN
+    assert exc_info.value.translation_key == translation_key
+    assert exc_info.value.translation_placeholders == {
+        "name": "name",
+        "func": "async_search_media",
+    }
+
+
+async def search_movie_thumbnail(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_kodi: MagicMock,
+    internal: bool,
+) -> str | None:
+    """Search a movie with a poster and return the image URL of the result."""
+    mock_kodi.get_movies.side_effect = kodi_list(
+        "movies",
+        ["movieid"],
+        [
+            {
+                "movieid": 7,
+                "label": "Example Movie",
+                "thumbnail": "image://thumb/",
+                "art": {"poster": "image://poster/"},
+            }
+        ],
+    )
+    await setup_integration(hass, mock_config_entry)
+
+    is_internal = "custom_components.kodi.media_player.is_internal_request"
+    with patch(is_internal, return_value=internal):
+        response = await hass.services.async_call(
+            "media_player",
+            "search_media",
+            {
+                ATTR_ENTITY_ID: ENTITY_ID,
+                "search_query": "Example",
+                "media_filter_classes": [MediaClass.MOVIE],
+            },
+            blocking=True,
+            return_response=True,
+        )
+    return response[ENTITY_ID].result[0].thumbnail
+
+
+@pytest.mark.usefixtures("mock_connection")
+async def test_search_media_thumbnail_for_an_internal_client(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_kodi: MagicMock,
+) -> None:
+    """Test a found item gets the image URL of Kodi for an internal client."""
+    thumbnail = await search_movie_thumbnail(
+        hass, mock_config_entry, mock_kodi, internal=True
+    )
+
+    assert thumbnail == mock_kodi.thumbnail_url("image://poster/")
+
+
+@pytest.mark.usefixtures("mock_connection")
+async def test_search_media_thumbnail_for_an_external_client(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_kodi: MagicMock,
+) -> None:
+    """Test a found item gets the image proxy URL for an external client."""
+    thumbnail = await search_movie_thumbnail(
+        hass, mock_config_entry, mock_kodi, internal=False
+    )
+
+    assert urlsplit(thumbnail).path == (
+        f"/api/media_player_proxy/{ENTITY_ID}/browse_media/movie/7"
+    )
+
+
+@pytest.mark.usefixtures("mock_connection")
+async def test_assist_searches_and_plays_the_first_result(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_kodi: MagicMock,
+) -> None:
+    """Test the search and play intent of Assist plays the first found movie."""
+    answer_searches(mock_kodi)
+    await setup_integration(hass, mock_config_entry)
+    assert await async_setup_component(hass, "intent", {})
+    await hass.async_block_till_done()
+
+    await intent.async_handle(
+        hass,
+        "test",
+        "HassMediaSearchAndPlay",
+        {"search_query": {"value": "Example"}},
+    )
+
+    mock_kodi.play_item.assert_awaited_once_with({"movieid": 9})
+
+
+@pytest.mark.usefixtures("mock_connection")
+async def test_search_media_asks_every_list_at_once(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_kodi: MagicMock,
+) -> None:
+    """Test a search sends all of its requests before Kodi answers any of them."""
+    running: list[int] = []
+    running_when_answered: list[int] = []
+
+    async def search_reply(*args: Any, **kwargs: Any) -> dict[str, Any]:
+        running.append(1)
+        # Let the other requests start before this one is answered
+        for _ in range(10):
+            await asyncio.sleep(0)
+        running_when_answered.append(len(running))
+        return {"limits": {"start": 0, "end": 0, "total": 0}}
+
+    for getter in SEARCH_REPLIES:
+        getattr(mock_kodi, getter).side_effect = search_reply
+    await setup_integration(hass, mock_config_entry)
+
+    assert await search_media_action(hass, {"search_query": "Example"}) == []
+    assert running_when_answered == [6] * 6
+
+
+@pytest.mark.usefixtures("mock_connection")
+@pytest.mark.parametrize(
+    ("error", "translation_key"),
+    [
+        (ProtocolError(-32602, "Invalid params.", {}), "kodi_error"),
+        (TransportError("Connection lost"), "communication_error"),
+    ],
+)
+async def test_search_media_error_stops_the_other_requests(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_kodi: MagicMock,
+    freezer: FrozenDateTimeFactory,
+    error: Exception,
+    translation_key: str,
+) -> None:
+    """Test a failed request of a search stops the requests that still wait."""
+    stopped: list[str] = []
+
+    def waiting_reply(getter: str) -> Callable[..., Awaitable[dict[str, Any]]]:
+        async def reply(*args: Any, **kwargs: Any) -> dict[str, Any]:
+            try:
+                # Long after the error, so only a cancel ends it before
+                for _ in range(50):
+                    await asyncio.sleep(0)
+            except asyncio.CancelledError:
+                # A cancelled request still closes its connection
+                for _ in range(5):
+                    await asyncio.sleep(0)
+                stopped.append(getter)
+                raise
+            return {}
+
+        return reply
+
+    async def failing_reply(*args: Any, **kwargs: Any) -> dict[str, Any]:
+        await asyncio.sleep(0)
+        raise error
+
+    for getter in SEARCH_REPLIES:
+        getattr(mock_kodi, getter).side_effect = waiting_reply(getter)
+    mock_kodi.get_songs.side_effect = failing_reply
+    set_idle(mock_kodi)
+    await setup_integration(hass, mock_config_entry)
+    await advance_time(hass, freezer, SCAN_INTERVAL)
+
+    with pytest.raises(SearchError) as exc_info:
+        await search_media_action(hass, {"search_query": "Example"})
+
+    assert exc_info.value.translation_key == translation_key
+    assert sorted(stopped) == sorted(set(SEARCH_REPLIES) - {"get_songs"})
+
+
+@pytest.mark.usefixtures("mock_connection")
+async def test_search_media_while_kodi_is_off(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_kodi: MagicMock,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Test a search Kodi fails while it is off says that Kodi is off."""
+    answer_searches(mock_kodi)
+    await set_playing(hass, mock_kodi)
+    await setup_integration(hass, mock_config_entry)
+    await turn_off_by_failed_poll(hass, mock_kodi, freezer)
+    mock_kodi.get_movies.side_effect = TransportError("Connection lost")
+
+    with pytest.raises(SearchError) as exc_info:
+        await search_media_action(hass, {"search_query": "Example"})
+
+    assert exc_info.value.translation_domain == DOMAIN
+    assert exc_info.value.translation_key == "kodi_off"
+    assert exc_info.value.translation_placeholders == {
+        "name": "name",
+        "func": "async_search_media",
+    }
