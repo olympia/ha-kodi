@@ -11,6 +11,7 @@ from homeassistant.components.media_player import (
     MediaClass,
     MediaType,
 )
+from homeassistant.exceptions import HomeAssistantError
 
 from .const import DOMAIN
 
@@ -127,12 +128,12 @@ async def item_payload(item, get_thumbnail_url=None):
     elif "seasonid" in item:
         media_content_type = MediaType.SEASON
         media_content_id = f"{item['tvshowid']}/{item['season']}"
-        can_play = False
+        can_play = True
         can_expand = True
     elif "tvshowid" in item:
         media_content_type = MediaType.TVSHOW
         media_content_id = f"{item['tvshowid']}"
-        can_play = False
+        can_play = True
         can_expand = True
     elif "channelid" in item:
         media_content_type = MediaType.CHANNEL
@@ -254,12 +255,12 @@ def _number(text: str) -> int | None:
         return None
 
 
-def _library_id(media_id: str) -> int:
+def _library_id(media_id: str, error: type[HomeAssistantError] = BrowseError) -> int:
     """Return the Kodi library ID of a browsed item."""
     library_id = _number(media_id)
     # Kodi library IDs start at 1, and pykodi leaves an ID of 0 out of a filter
     if library_id is None or library_id < 1:
-        raise BrowseError(
+        raise error(
             translation_domain=DOMAIN,
             translation_key="invalid_library_id",
             translation_placeholders={"media_id": media_id},
@@ -267,13 +268,15 @@ def _library_id(media_id: str) -> int:
     return library_id
 
 
-def _season_ids(media_id: str) -> tuple[int, int]:
+def _season_ids(
+    media_id: str, error: type[HomeAssistantError] = BrowseError
+) -> tuple[int, int]:
     """Return the TV show ID and the season number of a browsed season."""
     tv_show_text, _, season_text = media_id.partition("/")
     tv_show_id = _number(tv_show_text)
     season = _number(season_text)
     if tv_show_id is None or season is None or tv_show_id < 1:
-        raise BrowseError(
+        raise error(
             translation_domain=DOMAIN,
             translation_key="invalid_season_id",
             translation_placeholders={"media_id": media_id},
