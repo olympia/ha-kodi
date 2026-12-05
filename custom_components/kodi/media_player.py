@@ -210,6 +210,8 @@ class KodiEntity(MediaPlayerEntity):
         self._playlist_lock = asyncio.Lock()
         # Over HTTP the poll tells whether Kodi can be reached
         self._poll_failed = False
+        # Set by a notification, so a refresh that runs reads Kodi once more
+        self._refresh_requested = False
 
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, uid)},
@@ -245,7 +247,7 @@ class KodiEntity(MediaPlayerEntity):
     def async_on_speed_event(self, sender, data):
         """Handle player changes between playing and paused."""
         self._properties["speed"] = data["player"]["speed"]
-        self.async_schedule_update_ha_state(True)
+        self._async_request_refresh()
 
     @callback
     def async_on_stop(self, sender, data):
@@ -254,6 +256,8 @@ class KodiEntity(MediaPlayerEntity):
         if self._manager.version is None:
             return
 
+        # A refresh asked for before the stop could undo what Kodi reports after it
+        self._refresh_requested = False
         self._reset_state([])
         self.async_write_ha_state()
 
@@ -346,7 +350,18 @@ class KodiEntity(MediaPlayerEntity):
             return
 
         self._async_update_device()
+        self._async_request_refresh()
+
+    @callback
+    def _async_request_refresh(self) -> None:
+        """Refresh the state, or once more when a refresh runs now."""
+        self._refresh_requested = True
         self.async_schedule_update_ha_state(True)
+
+    @override
+    async def async_will_remove_from_hass(self) -> None:
+        """Drop a refresh requested before the notifications were removed."""
+        self._refresh_requested = False
 
     @callback
     def _async_update_device(self) -> None:
@@ -359,6 +374,13 @@ class KodiEntity(MediaPlayerEntity):
 
     async def async_update(self) -> None:
         """Retrieve latest state."""
+        # Home Assistant drops an update requested while this one runs
+        self._refresh_requested = True
+        while self._refresh_requested:
+            self._refresh_requested = False
+            await self._async_update_state()
+
+    async def _async_update_state(self) -> None:
         try:
             await self._async_refresh()
         except (TransportError, ProtocolError) as error:

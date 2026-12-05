@@ -63,7 +63,15 @@ from homeassistant.const import (
     STATE_UNAVAILABLE,
     Platform,
 )
-from homeassistant.core import Context, CoreState, HomeAssistant, ServiceCall
+from homeassistant.core import (
+    Context,
+    CoreState,
+    Event,
+    EventStateChangedData,
+    HomeAssistant,
+    ServiceCall,
+    callback,
+)
 from homeassistant.core_config import async_process_ha_core_config
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import device_registry as dr, entity_registry as er, intent
@@ -1016,15 +1024,17 @@ async def pause_playback(connection: MagicMock) -> None:
 
 @websocket
 @pytest.mark.parametrize(
-    ("notification", "expected"),
+    ("notification", "speed", "expected"),
     [
         pytest.param(
             change_volume,
+            1,
             (MediaPlayerState.PLAYING, 0.35, True),
             id="volume",
         ),
         pytest.param(
             pause_playback,
+            0,
             (MediaPlayerState.PAUSED, 0.8, False),
             id="pause",
         ),
@@ -1036,6 +1046,7 @@ async def test_websocket_notification_during_refresh_is_kept(
     mock_connection: MagicMock,
     mock_kodi: MagicMock,
     notification: Callable[[MagicMock], Awaitable[None]],
+    speed: int,
     expected: tuple[str, float, bool],
 ) -> None:
     """Test a notification after a request replied is kept when the refresh ends."""
@@ -1046,6 +1057,8 @@ async def test_websocket_notification_during_refresh_is_kept(
     async with asyncio.timeout(5):
         mock_connection.server.Player.OnPlay("xbmc", player_notification(1))
         await requested.wait()
+        # The pause case reads the new speed in later replies
+        await set_playing(hass, mock_kodi, speed=speed)
         await notification(mock_connection)
         released.set()
         await hass.async_block_till_done()
@@ -1056,6 +1069,334 @@ async def test_websocket_notification_during_refresh_is_kept(
         state.attributes[ATTR_MEDIA_VOLUME_LEVEL],
         state.attributes[ATTR_MEDIA_VOLUME_MUTED],
     ) == expected
+
+
+@websocket
+async def test_websocket_playback_starts_during_refresh(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_connection: MagicMock,
+    mock_kodi: MagicMock,
+) -> None:
+    """Test a playback that starts while a refresh waits for the players."""
+    await setup_integration(hass, mock_config_entry)
+    requested, released = hold_request(mock_kodi, "get_players")
+
+    async with asyncio.timeout(5):
+        mock_connection.server.Player.OnPlay("xbmc", player_notification(1))
+        await requested.wait()
+        await set_playing(hass, mock_kodi)
+        mock_connection.server.Player.OnAVStart("xbmc", player_notification(1))
+        mock_connection.server.Player.OnAVChange("xbmc", player_notification(1))
+        released.set()
+        await hass.async_block_till_done()
+
+    assert hass.states.get(ENTITY_ID).state == MediaPlayerState.PLAYING
+    # The setup, the refresh that was held, and one more for both notifications
+    assert mock_kodi.get_players.await_count == 3
+
+
+@websocket
+async def test_websocket_pause_during_refresh(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_connection: MagicMock,
+    mock_kodi: MagicMock,
+) -> None:
+    """Test a pause while a refresh waits for the speed read before it."""
+    await set_playing(hass, mock_kodi)
+    await setup_integration(hass, mock_config_entry)
+    requested, released = hold_request(mock_kodi, "get_player_properties")
+
+    async with asyncio.timeout(5):
+        mock_connection.server.Player.OnSeek("xbmc", player_notification(1))
+        await requested.wait()
+        await set_playing(hass, mock_kodi, speed=0)
+        await pause_playback(mock_connection)
+        released.set()
+        await hass.async_block_till_done()
+
+    assert hass.states.get(ENTITY_ID).state == MediaPlayerState.PAUSED
+
+
+@websocket
+async def test_websocket_seek_during_refresh(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_connection: MagicMock,
+    mock_kodi: MagicMock,
+) -> None:
+    """Test a seek while a refresh waits for the position read before it."""
+    await set_playing(hass, mock_kodi)
+    await setup_integration(hass, mock_config_entry)
+    requested, released = hold_request(mock_kodi, "get_player_properties")
+
+    async with asyncio.timeout(5):
+        mock_connection.server.Player.OnSeek("xbmc", player_notification(1))
+        await requested.wait()
+        await set_playing(
+            hass,
+            mock_kodi,
+            time={"hours": 1, "minutes": 11, "seconds": 0, "milliseconds": 0},
+        )
+        mock_connection.server.Player.OnSeek("xbmc", player_notification(1))
+        released.set()
+        await hass.async_block_till_done()
+
+    assert hass.states.get(ENTITY_ID).attributes[ATTR_MEDIA_POSITION] == 4260
+
+
+@websocket
+async def test_websocket_new_item_after_failed_refresh(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_connection: MagicMock,
+    mock_kodi: MagicMock,
+) -> None:
+    """Test a new item is read when the refresh before it fails."""
+    await set_playing(hass, mock_kodi)
+    await setup_integration(hass, mock_config_entry)
+    requested = asyncio.Event()
+    released = asyncio.Event()
+
+    async def failing_request(*args: Any) -> dict[str, Any]:
+        requested.set()
+        await released.wait()
+        raise ProtocolError(-32100, "Failed to execute method.", {"error": {}})
+
+    mock_kodi.get_playing_item_properties.side_effect = failing_request
+
+    async with asyncio.timeout(5):
+        mock_connection.server.Player.OnSeek("xbmc", player_notification(1))
+        await requested.wait()
+        await set_playing(
+            hass,
+            mock_kodi,
+            await async_load_json_object_fixture(hass, "song.json", DOMAIN),
+            [AUDIO_PLAYER],
+        )
+        mock_connection.server.Player.OnPlay("xbmc", player_notification(1))
+        released.set()
+        await hass.async_block_till_done()
+
+    assert hass.states.get(ENTITY_ID).attributes[ATTR_MEDIA_TITLE] == "Song title"
+
+
+@websocket
+@pytest.mark.parametrize(
+    "initial_players",
+    [pytest.param([VIDEO_PLAYER], id="playing"), pytest.param([], id="idle")],
+)
+async def test_websocket_volume_after_stop_during_refresh(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_connection: MagicMock,
+    mock_kodi: MagicMock,
+    initial_players: list[dict[str, Any]],
+) -> None:
+    """Test a stop drops the refresh a notification asked for before it."""
+    await set_playing(hass, mock_kodi)
+    mock_kodi.get_players.return_value = initial_players
+    await setup_integration(hass, mock_config_entry)
+    await set_playing(hass, mock_kodi)
+    requested, released = hold_request(mock_kodi, "get_players")
+
+    async with asyncio.timeout(5):
+        mock_connection.server.Player.OnPlay("xbmc", player_notification(1))
+        await requested.wait()
+        await pause_playback(mock_connection)
+        set_idle(mock_kodi)
+        await stop_playback(mock_connection)
+        await change_volume(mock_connection)
+        released.set()
+        await hass.async_block_till_done()
+
+    state = hass.states.get(ENTITY_ID)
+    assert (
+        state.state,
+        state.attributes[ATTR_MEDIA_VOLUME_LEVEL],
+        state.attributes[ATTR_MEDIA_VOLUME_MUTED],
+    ) == (MediaPlayerState.IDLE, 0.35, True)
+    # The setup and the refresh that was held
+    assert mock_kodi.get_players.await_count == 2
+
+
+@websocket
+async def test_websocket_pause_during_repeated_refresh(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_connection: MagicMock,
+    mock_kodi: MagicMock,
+) -> None:
+    """Test a pause during the refresh repeated for a playback start."""
+    await setup_integration(hass, mock_config_entry)
+    players_requested, players_released = hold_request(mock_kodi, "get_players")
+
+    async with asyncio.timeout(5):
+        mock_connection.server.Player.OnPlay("xbmc", player_notification(1))
+        await players_requested.wait()
+        await set_playing(hass, mock_kodi)
+        requested, released = hold_request(mock_kodi, "get_player_properties")
+        mock_connection.server.Player.OnAVStart("xbmc", player_notification(1))
+        players_released.set()
+        await requested.wait()
+        await set_playing(hass, mock_kodi, speed=0)
+        await pause_playback(mock_connection)
+        released.set()
+        await hass.async_block_till_done()
+
+    assert hass.states.get(ENTITY_ID).state == MediaPlayerState.PAUSED
+
+
+@websocket
+async def test_websocket_reconnect_during_refresh(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_connection: MagicMock,
+    mock_kodi: MagicMock,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Test a reconnect while a refresh on the new connection waits for Kodi."""
+
+    async def connect() -> None:
+        mock_connection.connected = True
+
+    mock_connection.connect.side_effect = connect
+    await setup_integration(hass, mock_config_entry)
+    mock_connection.lose_connection()
+    await hass.async_block_till_done()
+    version_requested, version_released = hold_request(
+        mock_kodi, "get_application_properties"
+    )
+    players_requested, players_released = hold_request(mock_kodi, "get_players")
+
+    freezer.tick(WATCHDOG_INTERVAL)
+    async_fire_time_changed(hass)
+    async with asyncio.timeout(5):
+        await version_requested.wait()
+        # Kodi sends a notification on the new connection before the version
+        mock_connection.server.Player.OnPlay("xbmc", player_notification(1))
+        await players_requested.wait()
+        await set_playing(hass, mock_kodi)
+        version_released.set()
+        # The watchdog takes the version before the players reply
+        await asyncio.sleep(0)
+        players_released.set()
+        await hass.async_block_till_done()
+
+    assert hass.states.get(ENTITY_ID).state == MediaPlayerState.PLAYING
+
+
+@websocket
+async def test_websocket_stop_before_version_keeps_refresh(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_connection: MagicMock,
+    mock_kodi: MagicMock,
+) -> None:
+    """Test a stop while the version read times out keeps the refresh asked for."""
+
+    async def connect() -> None:
+        mock_connection.connected = True
+
+    mock_connection.connect.side_effect = connect
+    await setup_integration(hass, mock_config_entry)
+    mock_connection.lose_connection()
+    await hass.async_block_till_done()
+    version_requested = asyncio.Event()
+    version_timed_out = asyncio.Event()
+
+    async def time_out(properties: list[str]) -> dict[str, Any]:
+        version_requested.set()
+        await version_timed_out.wait()
+        raise TransportError("Timed out")
+
+    mock_kodi.get_application_properties.side_effect = time_out
+    players_requested, players_released = hold_request(mock_kodi, "get_players")
+
+    async_fire_time_changed(hass, dt_util.utcnow() + WATCHDOG_INTERVAL)
+    async with asyncio.timeout(5):
+        await version_requested.wait()
+        mock_connection.server.Player.OnPlay("xbmc", player_notification(1))
+        await players_requested.wait()
+        mock_connection.server.Player.OnSeek("xbmc", player_notification(1))
+        await stop_playback(mock_connection)
+        # Kodi replies in order, so the version times out before the players reply
+        version_timed_out.set()
+        players_requested.clear()
+        players_released.set()
+        await players_requested.wait()
+        await hass.async_block_till_done()
+
+    # The setup, the refresh that was held and the repeated one
+    assert mock_kodi.get_players.await_count == 3
+
+
+@websocket
+async def test_websocket_pause_during_first_refresh(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_connection: MagicMock,
+    mock_kodi: MagicMock,
+) -> None:
+    """Test the entity is added paused after a pause during its first refresh."""
+    await set_playing(hass, mock_kodi)
+    requested, released = hold_request(mock_kodi, "get_player_properties")
+    events = async_capture_events(hass, EVENT_STATE_CHANGED)
+
+    async with asyncio.timeout(5):
+        setup = hass.async_create_task(setup_integration(hass, mock_config_entry))
+        await requested.wait()
+        await set_playing(hass, mock_kodi, speed=0)
+        await pause_playback(mock_connection)
+        released.set()
+        await setup
+
+    assert [
+        event.data["new_state"].state
+        for event in events
+        if event.data["entity_id"] == ENTITY_ID
+    ] == [MediaPlayerState.PAUSED]
+
+
+@websocket
+async def test_websocket_no_refresh_after_disable(
+    hass: HomeAssistant,
+    entity_registry: er.EntityRegistry,
+    mock_config_entry: MockConfigEntry,
+    mock_connection: MagicMock,
+    mock_kodi: MagicMock,
+) -> None:
+    """Test a refresh requested during a refresh is dropped when disabled."""
+    await set_playing(hass, mock_kodi)
+    await setup_integration(hass, mock_config_entry)
+    requested, released = hold_request(mock_kodi, "get_players")
+    removed = asyncio.Event()
+
+    @callback
+    def is_removal(data: EventStateChangedData) -> bool:
+        return data["entity_id"] == ENTITY_ID and data["new_state"] is None
+
+    @callback
+    def set_removed(event: Event[EventStateChangedData]) -> None:
+        removed.set()
+
+    hass.bus.async_listen(EVENT_STATE_CHANGED, set_removed, event_filter=is_removal)
+
+    async with asyncio.timeout(5):
+        mock_connection.server.Player.OnSeek("xbmc", player_notification(1))
+        await requested.wait()
+        mock_connection.server.Player.OnSeek("xbmc", player_notification(1))
+        # The entry reloads 30 s later, the connection stays open until then
+        entity_registry.async_update_entity(
+            ENTITY_ID, disabled_by=er.RegistryEntryDisabler.USER
+        )
+        await removed.wait()
+        released.set()
+        await hass.async_block_till_done()
+
+    # The setup and the refresh that was held
+    assert mock_kodi.get_players.await_count == 2
 
 
 @websocket
