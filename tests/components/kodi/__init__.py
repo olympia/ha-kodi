@@ -1,5 +1,6 @@
 """Tests for the Kodi integration."""
 
+import asyncio
 from typing import Any
 from unittest.mock import MagicMock, patch
 
@@ -60,6 +61,7 @@ async def init_integration(hass: HomeAssistant) -> MockConfigEntry:
             "custom_components.kodi.Kodi.get_application_properties",
             return_value={"version": {"major": 1, "minor": 1}},
         ),
+        patch("custom_components.kodi.Kodi.get_players", return_value=[]),
         patch(
             "custom_components.kodi.get_kodi_connection",
             return_value=MockConnection(),
@@ -127,3 +129,14 @@ async def set_playing(
 def set_idle(mock_kodi: MagicMock) -> None:
     """Make Kodi report that nothing is playing."""
     mock_kodi.get_players.return_value = []
+
+
+def delay_players(mock_kodi: MagicMock) -> None:
+    """Make Kodi report its players a loop iteration later, as over a network."""
+    players = mock_kodi.get_players.return_value
+
+    async def get_players() -> list[dict[str, Any]]:
+        await asyncio.sleep(0)
+        return players
+
+    mock_kodi.get_players.side_effect = get_players

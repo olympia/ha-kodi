@@ -148,7 +148,7 @@ async def async_setup_entry(
 ) -> None:
     """Set up the Kodi sensors."""
     coordinator = KodiStreamCoordinator(hass, config_entry)
-    coordinator.async_start()
+    await coordinator.async_start()
     async_add_entities(
         KodiSensorEntity(coordinator, description) for description in SENSORS
     )

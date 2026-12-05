@@ -59,6 +59,7 @@ from homeassistant.const import (
     CONF_NAME,
     EVENT_HOMEASSISTANT_STARTED,
     EVENT_HOMEASSISTANT_STOP,
+    EVENT_STATE_CHANGED,
     STATE_UNAVAILABLE,
     Platform,
 )
@@ -69,7 +70,14 @@ from homeassistant.helpers import device_registry as dr, entity_registry as er, 
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 
-from . import AUDIO_PLAYER, VIDEO_PLAYER, set_idle, set_playing, setup_integration
+from . import (
+    AUDIO_PLAYER,
+    VIDEO_PLAYER,
+    delay_players,
+    set_idle,
+    set_playing,
+    setup_integration,
+)
 from .util import UUID, login_page_error
 
 ENTITY_ID = "media_player.name"
@@ -214,6 +222,73 @@ async def test_polled_state(
     await advance_time(hass, freezer, SCAN_INTERVAL)
 
     assert hass.states.get(ENTITY_ID).state == expected_state
+
+
+@pytest.mark.parametrize(
+    "can_subscribe",
+    [pytest.param(True, id="websocket"), pytest.param(False, id="http")],
+)
+async def test_added_with_the_state_of_kodi(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_connection: MagicMock,
+    mock_kodi: MagicMock,
+) -> None:
+    """Test the media player is added and reloaded with the state Kodi reports."""
+
+    async def connect() -> None:
+        # The unload closed the connection, the reload connects it again
+        mock_connection.connected = True
+
+    mock_connection.connect.side_effect = connect
+    await set_playing(hass, mock_kodi)
+    delay_players(mock_kodi)
+    events = async_capture_events(hass, EVENT_STATE_CHANGED)
+
+    await setup_integration(hass, mock_config_entry)
+    assert await hass.config_entries.async_reload(mock_config_entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert [
+        event.data["new_state"].state
+        for event in events
+        if event.data["entity_id"] == ENTITY_ID
+    ] == [MediaPlayerState.PLAYING, STATE_UNAVAILABLE, MediaPlayerState.PLAYING]
+
+
+@pytest.mark.parametrize(
+    ("can_subscribe", "connected", "connect_error", "players_requests"),
+    [
+        pytest.param(True, False, CannotConnectError, 0, id="websocket"),
+        # An HTTP connection is always connected, only its requests fail
+        pytest.param(False, True, None, 1, id="http"),
+    ],
+)
+async def test_added_unavailable_without_kodi(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_connection: MagicMock,
+    mock_http_kodi: MagicMock,
+    mock_kodi: MagicMock,
+    connected: bool,
+    connect_error: type[Exception] | None,
+    players_requests: int,
+) -> None:
+    """Test the media player is added unavailable when Kodi cannot be reached."""
+    mock_connection.connected = connected
+    mock_connection.connect.side_effect = connect_error
+    mock_http_kodi.ping.side_effect = CannotConnectError
+    mock_kodi.get_players.side_effect = TransportError("Connection refused")
+    events = async_capture_events(hass, EVENT_STATE_CHANGED)
+
+    await setup_integration(hass, mock_config_entry)
+
+    assert [
+        event.data["new_state"].state
+        for event in events
+        if event.data["entity_id"] == ENTITY_ID
+    ] == [STATE_UNAVAILABLE]
+    assert mock_kodi.get_players.await_count == players_requests
 
 
 @pytest.mark.parametrize(
@@ -396,7 +471,6 @@ async def test_media_position_updated_at(
     await set_playing(hass, mock_kodi)
     await setup_integration(hass, mock_config_entry)
 
-    await advance_time(hass, freezer, SCAN_INTERVAL)
     first_update = dt_util.utcnow()
     state = hass.states.get(ENTITY_ID)
     assert state.attributes[ATTR_MEDIA_POSITION] == 4205

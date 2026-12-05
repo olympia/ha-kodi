@@ -93,6 +93,9 @@ class MockConnection:
         """Mock server."""
         return None
 
+    def thumbnail_url(self, thumbnail):
+        """Mock thumbnail_url."""
+
 
 class MockWSConnection:
     """A mock kodi websocket connection."""
