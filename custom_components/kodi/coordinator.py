@@ -60,26 +60,24 @@ class KodiStreamCoordinator(DataUpdateCoordinator[KodiStreamData | None]):
             always_update=False,
         )
 
-    @callback
-    def async_start(self) -> None:
-        """Follow the notifications of Kodi over WebSocket."""
-        if not self._connection.can_subscribe:
-            return
-
-        for notification, handler in (
-            ("Player.OnAVStart", self._async_on_av_change),
-            ("Player.OnAVChange", self._async_on_av_change),
-            ("Player.OnStop", self._async_on_stop),
-        ):
+    async def async_start(self) -> None:
+        """Start following the streams Kodi plays."""
+        if self._connection.can_subscribe:
+            for notification, handler in (
+                ("Player.OnAVStart", self._async_on_av_change),
+                ("Player.OnAVChange", self._async_on_av_change),
+                ("Player.OnStop", self._async_on_stop),
+            ):
+                self.config_entry.async_on_unload(
+                    self._connection.subscribe(notification, handler)
+                )
             self.config_entry.async_on_unload(
-                self._connection.subscribe(notification, handler)
+                self._manager.async_add_listener(self._async_connection_changed)
             )
-        self.config_entry.async_on_unload(
-            self._manager.async_add_listener(self._async_connection_changed)
-        )
+            if self._manager.version is None:
+                return
 
-        if self._manager.version is not None:
-            self._async_request_refresh()
+        await self.async_refresh()
 
     @callback
     def _async_request_refresh(self) -> None:

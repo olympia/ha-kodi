@@ -251,7 +251,7 @@ class KodiEntity(MediaPlayerEntity):
     def async_on_stop(self, sender, data):
         """Handle the stop of the player playback."""
         # Prevent stop notifications which are sent after quit notification
-        if self._kodi_is_off:
+        if self._manager.version is None:
             return
 
         self._reset_state([])
@@ -313,44 +313,49 @@ class KodiEntity(MediaPlayerEntity):
                 )
             )
 
-        if not self._connection.can_subscribe:
-            return
+        if self._connection.can_subscribe:
+            for notification, handler in (
+                ("Player.OnPause", self.async_on_speed_event),
+                ("Player.OnPlay", self.async_on_speed_event),
+                ("Player.OnAVStart", self.async_on_speed_event),
+                ("Player.OnAVChange", self.async_on_speed_event),
+                ("Player.OnResume", self.async_on_speed_event),
+                ("Player.OnSpeedChanged", self.async_on_speed_event),
+                ("Player.OnSeek", self.async_on_speed_event),
+                ("Player.OnStop", self.async_on_stop),
+                ("Application.OnVolumeChanged", self.async_on_volume_changed),
+                ("Other.OnKeyPress", self.async_on_key_press),
+            ):
+                self.async_on_remove(self._connection.subscribe(notification, handler))
+            self.async_on_remove(
+                self._manager.async_add_listener(self._async_connection_changed)
+            )
+            if self._manager.version is None:
+                return
+            self._async_update_device()
 
-        for notification, handler in (
-            ("Player.OnPause", self.async_on_speed_event),
-            ("Player.OnPlay", self.async_on_speed_event),
-            ("Player.OnAVStart", self.async_on_speed_event),
-            ("Player.OnAVChange", self.async_on_speed_event),
-            ("Player.OnResume", self.async_on_speed_event),
-            ("Player.OnSpeedChanged", self.async_on_speed_event),
-            ("Player.OnSeek", self.async_on_speed_event),
-            ("Player.OnStop", self.async_on_stop),
-            ("Application.OnVolumeChanged", self.async_on_volume_changed),
-            ("Other.OnKeyPress", self.async_on_key_press),
-        ):
-            self.async_on_remove(self._connection.subscribe(notification, handler))
-        self.async_on_remove(
-            self._manager.async_add_listener(self._async_connection_changed)
-        )
-
-        if self._manager.version is not None:
-            self._async_connection_changed()
+        # The first state is written when this returns, so it waits for Kodi
+        await self.async_device_update(warning=False)
 
     @callback
     def _async_connection_changed(self) -> None:
         """Refresh the state after a connect, reset it when Kodi is gone."""
-        if (sw_version := self._manager.version) is None:
+        if self._manager.version is None:
             self._reset_state()
             self.async_write_ha_state()
             return
 
+        self._async_update_device()
+        self.async_schedule_update_ha_state(True)
+
+    @callback
+    def _async_update_device(self) -> None:
+        """Store the Kodi version on the device, and keep the device ID."""
         if self.device_entry:
             dr.async_get(self.hass).async_update_device(
-                self.device_entry.id, sw_version=sw_version
+                self.device_entry.id, sw_version=self._manager.version
             )
             self._device_id = self.device_entry.id
-
-        self.async_schedule_update_ha_state(True)
 
     async def async_update(self) -> None:
         """Retrieve latest state."""

@@ -12,13 +12,20 @@ from jsonrpc_base.jsonrpc import ProtocolError, TransportError
 import pytest
 from pytest_homeassistant.common import (
     MockConfigEntry,
+    async_capture_events,
     async_fire_time_changed,
     snapshot_platform,
 )
 from syrupy.assertion import SnapshotAssertion
 
 from custom_components.kodi.const import DOMAIN
-from homeassistant.const import CONF_NAME, STATE_UNAVAILABLE, STATE_UNKNOWN, Platform
+from homeassistant.const import (
+    CONF_NAME,
+    EVENT_STATE_CHANGED,
+    STATE_UNAVAILABLE,
+    STATE_UNKNOWN,
+    Platform,
+)
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.setup import async_setup_component
@@ -27,6 +34,7 @@ from . import (
     AUDIO_PLAYER,
     PICTURE_PLAYER,
     VIDEO_PLAYER,
+    delay_players,
     set_idle,
     set_playing,
     setup_integration,
@@ -271,6 +279,38 @@ async def test_sdr_without_video(
     mock_kodi.get_stream_info.assert_not_awaited()
 
 
+@pytest.mark.parametrize(
+    "can_subscribe",
+    [pytest.param(True, id="websocket"), pytest.param(False, id="http")],
+)
+async def test_added_with_the_streams_of_kodi(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_connection: MagicMock,
+    mock_kodi: MagicMock,
+) -> None:
+    """Test the sensors are added and reloaded with the streams Kodi plays."""
+
+    async def connect() -> None:
+        # The unload closed the connection, the reload connects it again
+        mock_connection.connected = True
+
+    mock_connection.connect.side_effect = connect
+    await set_video(hass, mock_kodi, "hdr10")
+    delay_players(mock_kodi)
+    events = async_capture_events(hass, EVENT_STATE_CHANGED)
+
+    await setup_integration(hass, mock_config_entry)
+    assert await hass.config_entries.async_reload(mock_config_entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert [
+        event.data["new_state"].state
+        for event in events
+        if event.data["entity_id"] == ENTITY_ID
+    ] == ["hdr10", STATE_UNAVAILABLE, "hdr10"]
+
+
 @websocket
 async def test_unavailable_while_kodi_is_off(
     hass: HomeAssistant,
@@ -364,9 +404,10 @@ async def test_refresh_after_cooldown(
     """Test a stream change right after a refresh is read once the cooldown ends."""
     await set_video(hass, mock_kodi, "hdr10")
     await setup_integration(hass, mock_config_entry)
+    await av_change(mock_connection)
+    await hass.async_block_till_done()
     mock_kodi.get_stream_info.return_value = stream_info("dolbyvision")
 
-    await av_change(mock_connection)
     await av_change(mock_connection)
     await hass.async_block_till_done()
     assert hass.states.get(ENTITY_ID).state == "hdr10"
@@ -374,6 +415,42 @@ async def test_refresh_after_cooldown(
     await advance_time(hass, freezer, REQUEST_REFRESH_COOLDOWN)
 
     assert hass.states.get(ENTITY_ID).state == "dolbyvision"
+    assert mock_kodi.get_stream_info.await_count == 3
+
+
+@websocket
+async def test_stream_change_during_first_refresh(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_connection: MagicMock,
+    mock_kodi: MagicMock,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Test a stream change while the first refresh waits for Kodi is read later."""
+    await set_video(hass, mock_kodi, "hdr10")
+    requested = asyncio.Event()
+    replied = asyncio.Event()
+
+    async def pending_request(player: dict[str, Any]) -> dict[str, Any]:
+        mock_kodi.get_stream_info.side_effect = None
+        requested.set()
+        await replied.wait()
+        return stream_info("hdr10")
+
+    mock_kodi.get_stream_info.side_effect = pending_request
+    mock_kodi.get_stream_info.return_value = stream_info("hlg")
+
+    async with asyncio.timeout(5):
+        setup = hass.async_create_task(setup_integration(hass, mock_config_entry))
+        await requested.wait()
+        await av_change(mock_connection)
+        replied.set()
+        await setup
+    assert hass.states.get(ENTITY_ID).state == "hdr10"
+
+    await advance_time(hass, freezer, REQUEST_REFRESH_COOLDOWN)
+
+    assert hass.states.get(ENTITY_ID).state == "hlg"
     assert mock_kodi.get_stream_info.await_count == 2
 
 
@@ -688,16 +765,14 @@ async def test_poll(
     """Test the dynamic range is polled without WebSocket."""
     await set_video(hass, mock_kodi, "hdr10")
     await setup_integration(hass, mock_config_entry)
-    # The coordinator can schedule the poll up to a second early
-    await advance_time(hass, freezer, SCAN_INTERVAL - timedelta(seconds=2))
-    assert hass.states.get(ENTITY_ID).state == STATE_UNAVAILABLE
-    mock_kodi.get_players.assert_not_awaited()
-
-    await advance_time(hass, freezer, timedelta(seconds=2))
     assert hass.states.get(ENTITY_ID).state == "hdr10"
 
     set_idle(mock_kodi)
-    await advance_time(hass, freezer, SCAN_INTERVAL)
+    # The coordinator can schedule the poll up to a second early
+    await advance_time(hass, freezer, SCAN_INTERVAL - timedelta(seconds=2))
+    assert hass.states.get(ENTITY_ID).state == "hdr10"
+
+    await advance_time(hass, freezer, timedelta(seconds=2))
     assert hass.states.get(ENTITY_ID).state == "sdr"
 
     mock_kodi.get_players.side_effect = TransportError("Connection refused")
@@ -727,11 +802,15 @@ async def test_no_stream_request_after_unload(
     """Test a refresh that runs during the unload sends no further request."""
     await set_video(hass, mock_kodi, "hdr10")
     await setup_integration(hass, mock_config_entry)
+    mock_kodi.get_stream_info.reset_mock()
     requested = asyncio.Event()
     replied = asyncio.Event()
 
     async def pending_request() -> list[dict[str, Any]]:
+        # The first refresh after a reload finds no video, so any stream
+        # request comes from the refresh that started before
         mock_kodi.get_players.side_effect = None
+        mock_kodi.get_players.return_value = []
         requested.set()
         await replied.wait()
         return [VIDEO_PLAYER]
