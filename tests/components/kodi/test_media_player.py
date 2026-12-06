@@ -4080,6 +4080,63 @@ async def test_browse_media_action_lists_the_movies(
     ] == [("Example Movie", MediaType.MOVIE, "7")]
 
 
+@pytest.mark.usefixtures("mock_connection")
+@pytest.mark.parametrize(
+    ("media_type", "method", "key", "id_field"),
+    [
+        (MediaType.MOVIE, "get_movies", "movies", "movieid"),
+        (MediaType.TVSHOW, "get_tv_shows", "tvshows", "tvshowid"),
+    ],
+)
+async def test_browse_media_sorts_by_title_without_the_leading_article(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_kodi: MagicMock,
+    media_type: str,
+    method: str,
+    key: str,
+    id_field: str,
+) -> None:
+    """Test the movies and TV shows are sorted by title, case and a leading "The" aside."""
+    titles = [
+        "Zorro",
+        "Strasse Zwei",
+        "Theory",
+        "Straße",
+        "Beyond The Sea",
+        "Dune",
+        "THE CROW",
+        "amelie",
+        "Solaris",
+        "Beyond Sunset",
+        "The Abyss",
+    ]
+    getattr(mock_kodi, method).return_value = {
+        key: [
+            {id_field: index, "label": title} for index, title in enumerate(titles, 1)
+        ]
+    }
+    await setup_integration(hass, mock_config_entry)
+
+    result = await browse_media_action(
+        hass, {ATTR_MEDIA_CONTENT_TYPE: media_type, ATTR_MEDIA_CONTENT_ID: ""}
+    )
+
+    assert [child["title"] for child in result["children"]] == [
+        "The Abyss",
+        "amelie",
+        "Beyond Sunset",
+        "Beyond The Sea",
+        "THE CROW",
+        "Dune",
+        "Solaris",
+        "Straße",
+        "Strasse Zwei",
+        "Theory",
+        "Zorro",
+    ]
+
+
 async def browse_media_action(
     hass: HomeAssistant, data: dict[str, Any]
 ) -> dict[str, Any]:
