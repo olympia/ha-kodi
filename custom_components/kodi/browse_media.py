@@ -17,7 +17,8 @@ from .const import DOMAIN
 PLAYABLE_MEDIA_TYPES = [
     MediaType.ALBUM,
     MediaType.ARTIST,
-    MediaType.TRACK,
+    MediaType.SEASON,
+    MediaType.TVSHOW,
 ]
 
 CONTAINER_TYPES_SPECIFIC_MEDIA_CLASS = {

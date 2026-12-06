@@ -5441,6 +5441,7 @@ SEASONS = kodi_list(
     [
         {
             "seasonid": 30,
+            "tvshowid": 7,
             "label": "Specials",
             "season": 0,
             "thumbnail": "",
@@ -5448,6 +5449,7 @@ SEASONS = kodi_list(
         },
         {
             "seasonid": 31,
+            "tvshowid": 7,
             "label": "First Season",
             "season": 1,
             "thumbnail": "",
@@ -5542,6 +5544,39 @@ async def test_browse_image_of_a_season(
     mock_kodi.get_seasons.assert_awaited_once_with(
         tv_show_id=1, properties=["season", "thumbnail", "art"]
     )
+
+
+@pytest.mark.usefixtures("mock_connection")
+@pytest.mark.parametrize(
+    ("media_type", "media_id", "can_play"),
+    [
+        pytest.param(MediaType.TVSHOW, "7", True, id="tv_show"),
+        pytest.param(MediaType.SEASON, "7/1", True, id="season"),
+        pytest.param(MediaType.TVSHOW, "", False, id="tv_shows"),
+    ],
+)
+async def test_browse_media_tv_show_and_season_are_playable(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_kodi: MagicMock,
+    media_type: str,
+    media_id: str,
+    can_play: bool,
+) -> None:
+    """Test an opened TV show or season can be played like its list item."""
+    mock_kodi.get_tv_shows.return_value = {"tvshows": []}
+    mock_kodi.get_tv_show_details.return_value = {
+        "tvshowdetails": {"label": "Example Show", "thumbnail": "", "art": {}}
+    }
+    mock_kodi.get_episodes.side_effect = SEASON_ONE_EPISODES
+    mock_kodi.get_seasons.side_effect = SEASONS
+    await setup_integration(hass, mock_config_entry)
+
+    result = await browse_media_action(
+        hass, {ATTR_MEDIA_CONTENT_TYPE: media_type, ATTR_MEDIA_CONTENT_ID: media_id}
+    )
+
+    assert result["can_play"] is can_play
 
 
 @pytest.mark.usefixtures("mock_connection")
