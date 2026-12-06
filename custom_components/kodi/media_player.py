@@ -38,7 +38,7 @@ from .browse_media import (
     _library_id,
     _season_ids,
     build_item_response,
-    get_media_info,
+    get_media_image,
     item_payload,
     library_payload,
     media_source_content_filter,
@@ -1052,13 +1052,13 @@ class KodiEntity(MediaPlayerEntity):
     ) -> tuple[bytes | None, str | None]:
         """Get media image from kodi server."""
         try:
-            image_url, _, _ = await get_media_info(
+            image = await get_media_image(
                 self._kodi, media_content_id, media_content_type
             )
         except ProtocolError, TransportError, BrowseError:
             return (None, None)
 
-        if image_url:
+        if image_url := self._kodi.thumbnail_url(image):
             return await self._async_fetch_image(image_url)
 
         return (None, None)

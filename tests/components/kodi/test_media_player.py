@@ -4199,7 +4199,13 @@ async def test_browse_media_action_without_an_id(
 @pytest.mark.usefixtures("mock_connection", "int_max_str_digits")
 @pytest.mark.parametrize(
     "media_type",
-    [MediaType.ALBUM, MediaType.ARTIST, MediaType.MOVIE, MediaType.TVSHOW],
+    [
+        MediaType.ALBUM,
+        MediaType.ARTIST,
+        MediaType.MOVIE,
+        MediaType.TVSHOW,
+        MediaType.CHANNEL,
+    ],
 )
 @pytest.mark.parametrize(
     "media_id",
@@ -4465,25 +4471,24 @@ async def test_browse_media_item_thumbnail_for_an_external_client(
 
 
 @pytest.mark.usefixtures("mock_connection")
-async def test_browse_media_movie_asks_kodi_for_the_browsed_id(
+@pytest.mark.parametrize("media_type", [MediaType.MOVIE, MediaType.CHANNEL])
+async def test_browse_media_item_that_is_not_a_folder(
     hass: HomeAssistant,
     mock_config_entry: MockConfigEntry,
     mock_kodi: MagicMock,
+    media_type: str,
 ) -> None:
-    """Test browsing a movie asks Kodi for that movie, which is not a folder."""
-    mock_kodi.get_movie_details.return_value = {
-        "moviedetails": {"label": "Example Movie", "art": {}}
-    }
+    """Test browsing a movie or a channel, which is not a folder, asks Kodi for nothing."""
     await setup_integration(hass, mock_config_entry)
+    mock_kodi.reset_mock()
 
     with pytest.raises(BrowseError) as exc_info:
         await browse_media_action(
-            hass,
-            {ATTR_MEDIA_CONTENT_TYPE: MediaType.MOVIE, ATTR_MEDIA_CONTENT_ID: "0007"},
+            hass, {ATTR_MEDIA_CONTENT_TYPE: media_type, ATTR_MEDIA_CONTENT_ID: "0007"}
         )
 
     assert exc_info.value.translation_key == "media_not_found"
-    assert mock_kodi.get_movie_details.call_args.kwargs["movie_id"] == 7
+    assert mock_kodi.method_calls == []
 
 
 @pytest.mark.usefixtures("mock_connection")
@@ -5533,6 +5538,10 @@ async def test_browse_image_of_a_season(
 
     assert response.status == HTTPStatus.OK
     assert await response.read() == b"season1"
+    mock_kodi.get_episodes.assert_not_called()
+    mock_kodi.get_seasons.assert_awaited_once_with(
+        tv_show_id=1, properties=["season", "thumbnail", "art"]
+    )
 
 
 @pytest.mark.usefixtures("mock_connection")
@@ -5952,6 +5961,290 @@ async def test_browse_image(
     assert response.status == HTTPStatus.OK
     assert await response.read() == b"poster"
     assert response.content_type == "image/jpeg"
+
+
+@pytest.mark.usefixtures("mock_connection")
+@pytest.mark.parametrize(
+    ("media_type", "media_id", "getter", "id_argument", "details", "item"),
+    [
+        pytest.param(
+            MediaType.ALBUM,
+            "10",
+            "get_album_details",
+            "album_id",
+            "albumdetails",
+            {"albumid": 10, "thumbnail": "", "art": {"poster": "image://image/"}},
+            id="album",
+        ),
+        pytest.param(
+            MediaType.ARTIST,
+            "4",
+            "get_artist_details",
+            "artist_id",
+            "artistdetails",
+            {"artistid": 4, "thumbnail": "image://image/", "art": {}},
+            id="artist",
+        ),
+        pytest.param(
+            MediaType.MOVIE,
+            "7",
+            "get_movie_details",
+            "movie_id",
+            "moviedetails",
+            {"movieid": 7, "thumbnail": "", "art": {"poster": "image://image/"}},
+            id="movie",
+        ),
+        pytest.param(
+            MediaType.TVSHOW,
+            "1",
+            "get_tv_show_details",
+            "tv_show_id",
+            "tvshowdetails",
+            {"tvshowid": 1, "thumbnail": "", "art": {"poster": "image://image/"}},
+            id="tv_show",
+        ),
+        pytest.param(
+            MediaType.EPISODE,
+            "9",
+            "get_episode_details",
+            "episode_id",
+            "episodedetails",
+            {
+                "episodeid": 9,
+                "thumbnail": "image://image/",
+                "art": {"thumb": "image://image/"},
+            },
+            id="episode",
+        ),
+        pytest.param(
+            MediaType.TRACK,
+            "5",
+            "get_song_details",
+            "song_id",
+            "songdetails",
+            {
+                "songid": 5,
+                "thumbnail": "image://image/",
+                "art": {"album.thumb": "image://image/"},
+            },
+            id="track",
+        ),
+    ],
+)
+async def test_browse_image_asks_kodi_for_the_item_only(
+    hass: HomeAssistant,
+    hass_client: ClientSessionGenerator,
+    aioclient_mock: AiohttpClientMocker,
+    mock_config_entry: MockConfigEntry,
+    mock_kodi: MagicMock,
+    media_type: str,
+    media_id: str,
+    getter: str,
+    id_argument: str,
+    details: str,
+    item: dict[str, Any],
+) -> None:
+    """Test the image of a browsed item takes one request, without its children."""
+    getattr(mock_kodi, getter).side_effect = kodi_details(
+        details, [next(iter(item))], {"label": "Example", **item}
+    )
+    aioclient_mock.get(mock_kodi.thumbnail_url("image://image/"), content=b"image")
+    await setup_integration(hass, mock_config_entry)
+    mock_kodi.reset_mock()
+    client = await hass_client()
+
+    response = await client.get(
+        f"/api/media_player_proxy/{ENTITY_ID}/browse_media/{media_type}/{media_id}"
+    )
+
+    assert response.status == HTTPStatus.OK
+    assert await response.read() == b"image"
+    assert [
+        name for name, _, _ in mock_kodi.method_calls if name != "thumbnail_url"
+    ] == [getter]
+    getattr(mock_kodi, getter).assert_awaited_once_with(
+        **{id_argument: int(media_id)}, properties=["thumbnail", "art"]
+    )
+
+
+@pytest.mark.usefixtures("mock_connection")
+@pytest.mark.parametrize("media_type", ["library_music", "playlist"])
+async def test_browse_image_of_a_type_without_images(
+    hass: HomeAssistant,
+    hass_client: ClientSessionGenerator,
+    mock_config_entry: MockConfigEntry,
+    mock_kodi: MagicMock,
+    media_type: str,
+) -> None:
+    """Test a media type without images has none and asks Kodi for nothing."""
+    await setup_integration(hass, mock_config_entry)
+    mock_kodi.reset_mock()
+    client = await hass_client()
+
+    response = await client.get(
+        f"/api/media_player_proxy/{ENTITY_ID}/browse_media/{media_type}/1"
+    )
+
+    assert response.status == HTTPStatus.NOT_FOUND
+    assert [
+        name for name, _, _ in mock_kodi.method_calls if name != "thumbnail_url"
+    ] == []
+
+
+CHANNELS = kodi_list(
+    "channels",
+    ["channelid"],
+    [
+        {"channelid": 917, "label": "Channel One", "thumbnail": "image://one/"},
+        {"channelid": 902, "label": "Channel Two", "thumbnail": "image://two/"},
+        {"channelid": 850, "label": "Channel Three", "thumbnail": ""},
+    ],
+)
+
+
+@pytest.mark.usefixtures("mock_connection")
+async def test_browse_image_of_a_channel(
+    hass: HomeAssistant,
+    hass_client: ClientSessionGenerator,
+    aioclient_mock: AiohttpClientMocker,
+    mock_config_entry: MockConfigEntry,
+    mock_kodi: MagicMock,
+) -> None:
+    """Test the image of a channel is its thumbnail, read without the EPG."""
+    mock_kodi.get_channels.side_effect = CHANNELS
+    aioclient_mock.get(mock_kodi.thumbnail_url("image://one/"), content=b"one")
+    aioclient_mock.get(mock_kodi.thumbnail_url("image://two/"), content=b"two")
+    await setup_integration(hass, mock_config_entry)
+    client = await hass_client()
+
+    response = await client.get(
+        f"/api/media_player_proxy/{ENTITY_ID}/browse_media/channel/902"
+    )
+
+    assert response.status == HTTPStatus.OK
+    assert await response.read() == b"two"
+    mock_kodi.get_channels.assert_awaited_once_with(
+        channel_group_id="alltv", properties=["thumbnail"]
+    )
+
+
+@pytest.mark.usefixtures("mock_connection")
+@pytest.mark.parametrize(
+    "media_id",
+    [
+        pytest.param("850", id="no_thumbnail"),
+        pytest.param("123", id="not_in_the_group"),
+    ],
+)
+async def test_browse_image_of_a_channel_without_one(
+    hass: HomeAssistant,
+    hass_client: ClientSessionGenerator,
+    mock_config_entry: MockConfigEntry,
+    mock_kodi: MagicMock,
+    media_id: str,
+) -> None:
+    """Test a channel without a thumbnail, or not in the TV group, has no image."""
+    mock_kodi.get_channels.side_effect = CHANNELS
+    await setup_integration(hass, mock_config_entry)
+    client = await hass_client()
+
+    response = await client.get(
+        f"/api/media_player_proxy/{ENTITY_ID}/browse_media/channel/{media_id}"
+    )
+
+    assert response.status == HTTPStatus.NOT_FOUND
+
+
+@pytest.mark.usefixtures("mock_connection")
+@pytest.mark.parametrize(
+    ("media_type", "media_id", "answers"),
+    [
+        pytest.param(
+            MediaType.ALBUM,
+            "10",
+            {
+                "get_album_details": {
+                    "albumdetails": {
+                        "label": "Example Album",
+                        "thumbnail": "",
+                        "art": {"poster": "image://image/"},
+                    }
+                },
+                "get_songs": {"songs": []},
+            },
+            id="album",
+        ),
+        pytest.param(
+            MediaType.ARTIST,
+            "4",
+            {
+                "get_artist_details": {
+                    "artistdetails": {
+                        "label": "Example Artist",
+                        "thumbnail": "image://image/",
+                        "art": {},
+                    }
+                },
+                "get_albums": {"albums": []},
+            },
+            id="artist",
+        ),
+        pytest.param(
+            MediaType.TVSHOW,
+            "1",
+            {
+                "get_tv_show_details": {
+                    "tvshowdetails": {
+                        "label": "Example Show",
+                        "thumbnail": "",
+                        "art": {"poster": "image://image/"},
+                    }
+                },
+                "get_seasons": {"seasons": []},
+            },
+            id="tv_show",
+        ),
+        pytest.param(
+            MediaType.SEASON,
+            "1/1",
+            {
+                "get_episodes": {"episodes": []},
+                "get_seasons": {
+                    "seasons": [
+                        {
+                            "seasonid": 31,
+                            "label": "First Season",
+                            "season": 1,
+                            "thumbnail": "",
+                            "art": {"poster": "image://image/"},
+                        }
+                    ]
+                },
+            },
+            id="season",
+        ),
+    ],
+)
+async def test_browse_media_opened_item_thumbnail_for_an_internal_client(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_kodi: MagicMock,
+    media_type: str,
+    media_id: str,
+    answers: dict[str, dict[str, Any]],
+) -> None:
+    """Test a browsed folder gets the image URL of Kodi for an internal client."""
+    for getter, answer in answers.items():
+        getattr(mock_kodi, getter).return_value = answer
+    await setup_integration(hass, mock_config_entry)
+
+    is_internal = "custom_components.kodi.media_player.is_internal_request"
+    with patch(is_internal, return_value=True):
+        result = await browse_media_action(
+            hass, {ATTR_MEDIA_CONTENT_TYPE: media_type, ATTR_MEDIA_CONTENT_ID: media_id}
+        )
+
+    assert result["thumbnail"] == mock_kodi.thumbnail_url("image://image/")
 
 
 @pytest.mark.usefixtures("mock_connection")
