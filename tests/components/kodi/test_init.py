@@ -63,8 +63,12 @@ async def test_unload_entry(hass: HomeAssistant) -> None:
 
 
 @pytest.mark.parametrize(
-    "can_subscribe",
-    [pytest.param(True, id="websocket"), pytest.param(False, id="http")],
+    ("can_subscribe", "connected"),
+    [
+        # A WebSocket connection connects in the setup
+        pytest.param(True, False, id="websocket"),
+        pytest.param(False, True, id="http"),
+    ],
 )
 @pytest.mark.usefixtures("mock_kodi")
 async def test_setup_rejected_credentials(
@@ -72,16 +76,15 @@ async def test_setup_rejected_credentials(
     mock_config_entry: MockConfigEntry,
     mock_connection: MagicMock,
     mock_http_kodi: MagicMock,
-    can_subscribe: bool,
+    connected: bool,
 ) -> None:
     """Test setup fails and starts reauth when the web server rejects the login."""
-    if can_subscribe:
-        mock_connection.connected = False
+    mock_connection.connected = connected
 
-        async def connect() -> None:
-            mock_connection.connected = True
+    async def connect() -> None:
+        mock_connection.connected = True
 
-        mock_connection.connect.side_effect = connect
+    mock_connection.connect.side_effect = connect
     mock_http_kodi.ping.side_effect = InvalidAuthError
 
     await setup_integration(hass, mock_config_entry)

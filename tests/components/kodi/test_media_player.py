@@ -939,7 +939,9 @@ REFRESH_REQUESTS = [
 
 
 @websocket
-@pytest.mark.parametrize("request_name", REFRESH_REQUESTS)
+@pytest.mark.parametrize(
+    "request_name", [pytest.param(value, id=value) for value in REFRESH_REQUESTS]
+)
 @pytest.mark.parametrize(
     ("notification", "expected_state"),
     [
@@ -961,18 +963,7 @@ async def test_websocket_reset_during_refresh(
     await set_playing(hass, mock_kodi)
     await setup_integration(hass, mock_config_entry)
     assert hass.states.get(ENTITY_ID).state == MediaPlayerState.PLAYING
-    request = getattr(mock_kodi, request_name)
-    reply = request.side_effect
-    requested = asyncio.Event()
-    replied = asyncio.Event()
-
-    async def pending_request(*args: Any) -> Any:
-        result = reply(*args) if reply else request.return_value
-        requested.set()
-        await replied.wait()
-        return result
-
-    request.side_effect = pending_request
+    requested, replied = hold_request(mock_kodi, request_name)
     mock_kodi.reset_mock()
 
     async with asyncio.timeout(5):
@@ -1606,7 +1597,14 @@ async def test_websocket_keypress_before_version(
 
 
 @websocket
-@pytest.mark.parametrize("notification", ["OnQuit", "OnRestart", "OnSleep"])
+@pytest.mark.parametrize(
+    "notification",
+    [
+        pytest.param("OnQuit", id="quit"),
+        pytest.param("OnRestart", id="restart"),
+        pytest.param("OnSleep", id="sleep"),
+    ],
+)
 async def test_websocket_system_notification(
     hass: HomeAssistant,
     mock_config_entry: MockConfigEntry,
@@ -1672,7 +1670,11 @@ async def test_watchdog_connects(
 
 @websocket
 @pytest.mark.parametrize(
-    "error", [CannotConnectError("Timeout"), TransportError("Connection lost")]
+    "error",
+    [
+        pytest.param(CannotConnectError("Timeout"), id="cannot_connect"),
+        pytest.param(TransportError("Connection lost"), id="transport"),
+    ],
 )
 async def test_watchdog_ping_failure(
     hass: HomeAssistant,
@@ -1782,7 +1784,11 @@ async def test_watchdog_logs_again_after_reconnect(
 
 @websocket
 @pytest.mark.parametrize(
-    "error", [TransportError("No reply"), ProtocolError("No version")]
+    "error",
+    [
+        pytest.param(TransportError("No reply"), id="transport"),
+        pytest.param(ProtocolError("No version"), id="protocol"),
+    ],
 )
 async def test_watchdog_reconnect_without_version(
     hass: HomeAssistant,
@@ -1937,7 +1943,11 @@ async def test_watchdog_recovers_from_failed_version_request(
 
 @websocket
 @pytest.mark.parametrize(
-    "error", [ProtocolError("No version"), TransportError("No reply")]
+    "error",
+    [
+        pytest.param(ProtocolError("No version"), id="protocol"),
+        pytest.param(TransportError("No reply"), id="transport"),
+    ],
 )
 async def test_watchdog_closes_connection_without_version(
     hass: HomeAssistant,
@@ -2826,6 +2836,10 @@ async def make_kodi_idle(
     assert hass.states.get(ENTITY_ID).state == MediaPlayerState.IDLE
 
 
+# The entity ID Home Assistant derives from the alias of the automation
+TURN_ON_AUTOMATION = "automation.turn_on_kodi"
+
+
 async def attach_turn_on_automation(hass: HomeAssistant) -> None:
     """Set up an automation on the turn on trigger of the Kodi device."""
     entry = er.async_get(hass).async_get(ENTITY_ID)
@@ -2918,8 +2932,8 @@ async def test_command_succeeds_while_kodi_is_off(
 @pytest.mark.parametrize(
     ("make_state", "translation_key"),
     [
-        (make_kodi_idle, "communication_error"),
-        (turn_off_by_failed_poll, "kodi_off"),
+        pytest.param(make_kodi_idle, "communication_error", id="idle"),
+        pytest.param(turn_off_by_failed_poll, "kodi_off", id="off"),
     ],
 )
 async def test_command_error_names_the_renamed_device(
@@ -2966,12 +2980,17 @@ def refresh_error_records(
 @pytest.mark.parametrize(
     ("error", "reason"),
     [
-        (TransportError("No reply"), "No reply"),
-        (
+        pytest.param(TransportError("No reply"), "No reply", id="transport"),
+        pytest.param(
             TransportError("Transport Error", None, ClientConnectionError("Refused")),
             "Refused",
+            id="transport_cause",
         ),
-        (ProtocolError(-32602, "Invalid params.", {}), "Invalid params. (-32602)"),
+        pytest.param(
+            ProtocolError(-32602, "Invalid params.", {}),
+            "Invalid params. (-32602)",
+            id="protocol",
+        ),
     ],
 )
 async def test_polled_refresh_error_is_a_debug_message(
@@ -3002,8 +3021,12 @@ async def test_polled_refresh_error_is_a_debug_message(
 @pytest.mark.parametrize(
     ("error", "reason"),
     [
-        (TransportError("No reply"), "No reply"),
-        (ProtocolError(-32602, "Invalid params.", {}), "Invalid params. (-32602)"),
+        pytest.param(TransportError("No reply"), "No reply", id="transport"),
+        pytest.param(
+            ProtocolError(-32602, "Invalid params.", {}),
+            "Invalid params. (-32602)",
+            id="protocol",
+        ),
     ],
 )
 async def test_websocket_refresh_error_is_a_debug_message(
@@ -3081,8 +3104,16 @@ async def test_refresh_error_keeps_the_credentials_out_of_the_log(
 @pytest.mark.parametrize(
     ("make_state", "message"),
     [
-        (make_kodi_idle, "Could not communicate with name to run async_volume_up"),
-        (turn_off_by_failed_poll, "name is off and cannot run async_volume_up"),
+        pytest.param(
+            make_kodi_idle,
+            "Could not communicate with name to run async_volume_up",
+            id="idle",
+        ),
+        pytest.param(
+            turn_off_by_failed_poll,
+            "name is off and cannot run async_volume_up",
+            id="off",
+        ),
     ],
 )
 async def test_background_command_error_keeps_the_credentials_out_of_the_log(
@@ -3353,33 +3384,36 @@ PLAY_MEDIA_TYPES = [
 @pytest.mark.parametrize(
     ("media_type", "kodi_calls"),
     [
-        ("channel", [call.play_channel(5)]),
-        ("playlist", [call.play_playlist(5)]),
-        ("movie", [call.play_item({"movieid": 5})]),
-        ("episode", [call.play_item({"episodeid": 5})]),
-        (
+        pytest.param("channel", [call.play_channel(5)], id="channel"),
+        pytest.param("playlist", [call.play_playlist(5)], id="playlist"),
+        pytest.param("movie", [call.play_item({"movieid": 5})], id="movie"),
+        pytest.param("episode", [call.play_item({"episodeid": 5})], id="episode"),
+        pytest.param(
             "artist",
             [
                 call.clear_playlist(),
                 call.add_artist_to_playlist(5),
                 call.play_playlist(0),
             ],
+            id="artist",
         ),
-        (
+        pytest.param(
             "album",
             [
                 call.clear_playlist(),
                 call.add_album_to_playlist(5),
                 call.play_playlist(0),
             ],
+            id="album",
         ),
-        (
+        pytest.param(
             "track",
             [
                 call.clear_playlist(),
                 call.add_song_to_playlist(5),
                 call.play_playlist(0),
             ],
+            id="track",
         ),
     ],
 )
@@ -3412,7 +3446,9 @@ async def test_play_media_by_library_id(
 
 
 @pytest.mark.usefixtures("mock_connection")
-@pytest.mark.parametrize("media_type", PLAY_MEDIA_TYPES)
+@pytest.mark.parametrize(
+    "media_type", [pytest.param(value, id=value) for value in PLAY_MEDIA_TYPES]
+)
 async def test_play_media_rejects_an_id_that_is_not_a_number(
     hass: HomeAssistant,
     mock_config_entry: MockConfigEntry,
@@ -3746,14 +3782,18 @@ async def test_play_media_without_episodes(
 @pytest.mark.parametrize(
     ("media_type", "media_id", "translation_key"),
     [
-        ("tvshow", "five", "invalid_library_id"),
-        ("tvshow", "0", "invalid_library_id"),
-        ("tvshow", "-5", "invalid_library_id"),
-        ("season", "five", "invalid_library_id"),
-        ("season", "0", "invalid_library_id"),
-        ("season", "0/1", "invalid_season_id"),
-        ("season", "5/x", "invalid_season_id"),
-        ("season", "5/-1", "invalid_season_id"),
+        pytest.param("tvshow", "five", "invalid_library_id", id="tv_show_word"),
+        pytest.param("tvshow", "0", "invalid_library_id", id="tv_show_zero"),
+        pytest.param("tvshow", "-5", "invalid_library_id", id="tv_show_negative"),
+        pytest.param(
+            "season", "five", "invalid_library_id", id="season_library_id_word"
+        ),
+        pytest.param("season", "0", "invalid_library_id", id="season_library_id_zero"),
+        pytest.param("season", "0/1", "invalid_season_id", id="season_zero_tv_show"),
+        pytest.param("season", "5/x", "invalid_season_id", id="season_word_number"),
+        pytest.param(
+            "season", "5/-1", "invalid_season_id", id="season_negative_number"
+        ),
     ],
 )
 async def test_play_media_rejects_an_invalid_tv_show_or_season_id(
@@ -3779,7 +3819,11 @@ async def test_play_media_rejects_an_invalid_tv_show_or_season_id(
 
 @pytest.mark.usefixtures("mock_connection")
 @pytest.mark.parametrize(
-    ("name_by_user", "name"), [(None, "name"), ("Living room", "Living room")]
+    ("name_by_user", "name"),
+    [
+        pytest.param(None, "name", id="name"),
+        pytest.param("Living room", "Living room", id="name_by_user"),
+    ],
 )
 async def test_shuffle_without_a_player(
     hass: HomeAssistant,
@@ -4014,7 +4058,11 @@ async def test_browse_media_not_found(
 
 @pytest.mark.usefixtures("mock_connection")
 @pytest.mark.parametrize(
-    ("data", "media_id"), [({ATTR_MEDIA_CONTENT_ID: "5"}, "5"), ({}, "")]
+    ("data", "media_id"),
+    [
+        pytest.param({ATTR_MEDIA_CONTENT_ID: "5"}, "5", id="id"),
+        pytest.param({}, "", id="no_id"),
+    ],
 )
 async def test_browse_media_action_not_found(
     hass: HomeAssistant,
@@ -4084,8 +4132,10 @@ async def test_browse_media_action_lists_the_movies(
 @pytest.mark.parametrize(
     ("media_type", "method", "key", "id_field"),
     [
-        (MediaType.MOVIE, "get_movies", "movies", "movieid"),
-        (MediaType.TVSHOW, "get_tv_shows", "tvshows", "tvshowid"),
+        pytest.param(MediaType.MOVIE, "get_movies", "movies", "movieid", id="movies"),
+        pytest.param(
+            MediaType.TVSHOW, "get_tv_shows", "tvshows", "tvshowid", id="tv_shows"
+        ),
     ],
 )
 async def test_browse_media_sorts_by_title_without_the_leading_article(
@@ -4200,16 +4250,26 @@ async def test_browse_media_action_without_an_id(
 @pytest.mark.parametrize(
     "media_type",
     [
-        MediaType.ALBUM,
-        MediaType.ARTIST,
-        MediaType.MOVIE,
-        MediaType.TVSHOW,
-        MediaType.CHANNEL,
+        pytest.param(MediaType.ALBUM, id="album"),
+        pytest.param(MediaType.ARTIST, id="artist"),
+        pytest.param(MediaType.MOVIE, id="movie"),
+        pytest.param(MediaType.TVSHOW, id="tv_show"),
+        pytest.param(MediaType.CHANNEL, id="channel"),
     ],
 )
 @pytest.mark.parametrize(
     "media_id",
-    ["abc", "0", "-1", "1_0", " 5", "+5", "\u0665", "9" * 4301, "0" * 4300 + "1"],
+    [
+        pytest.param("abc", id="word"),
+        pytest.param("0", id="zero"),
+        pytest.param("-1", id="negative"),
+        pytest.param("1_0", id="underscore"),
+        pytest.param(" 5", id="space"),
+        pytest.param("+5", id="plus"),
+        pytest.param("\u0665", id="arabic_indic_digit"),
+        pytest.param("9" * 4301, id="digits_4301"),
+        pytest.param("0" * 4300 + "1", id="zeros_4300_one"),
+    ],
 )
 async def test_browse_media_rejects_an_invalid_library_id(
     hass: HomeAssistant,
@@ -4237,17 +4297,25 @@ async def test_browse_media_rejects_an_invalid_library_id(
 @pytest.mark.parametrize(
     ("data", "media_id"),
     [
-        ({}, ""),
-        ({ATTR_MEDIA_CONTENT_ID: "1"}, "1"),
-        ({ATTR_MEDIA_CONTENT_ID: "a/1"}, "a/1"),
-        ({ATTR_MEDIA_CONTENT_ID: "1/b"}, "1/b"),
-        ({ATTR_MEDIA_CONTENT_ID: "1/2/3"}, "1/2/3"),
-        ({ATTR_MEDIA_CONTENT_ID: "0/1"}, "0/1"),
-        ({ATTR_MEDIA_CONTENT_ID: "1/-1"}, "1/-1"),
-        ({ATTR_MEDIA_CONTENT_ID: "1_0/1"}, "1_0/1"),
-        ({ATTR_MEDIA_CONTENT_ID: "1/ 2"}, "1/ 2"),
-        ({ATTR_MEDIA_CONTENT_ID: "1/" + "9" * 4301}, "1/" + "9" * 4301),
-        ({ATTR_MEDIA_CONTENT_ID: "0" * 4300 + "1/1"}, "0" * 4300 + "1/1"),
+        pytest.param({}, "", id="no_id"),
+        pytest.param({ATTR_MEDIA_CONTENT_ID: "1"}, "1", id="no_season"),
+        pytest.param({ATTR_MEDIA_CONTENT_ID: "a/1"}, "a/1", id="word_tv_show"),
+        pytest.param({ATTR_MEDIA_CONTENT_ID: "1/b"}, "1/b", id="word_season"),
+        pytest.param({ATTR_MEDIA_CONTENT_ID: "1/2/3"}, "1/2/3", id="three_parts"),
+        pytest.param({ATTR_MEDIA_CONTENT_ID: "0/1"}, "0/1", id="zero_tv_show"),
+        pytest.param({ATTR_MEDIA_CONTENT_ID: "1/-1"}, "1/-1", id="negative_season"),
+        pytest.param({ATTR_MEDIA_CONTENT_ID: "1_0/1"}, "1_0/1", id="underscore"),
+        pytest.param({ATTR_MEDIA_CONTENT_ID: "1/ 2"}, "1/ 2", id="space"),
+        pytest.param(
+            {ATTR_MEDIA_CONTENT_ID: "1/" + "9" * 4301},
+            "1/" + "9" * 4301,
+            id="digits_4301",
+        ),
+        pytest.param(
+            {ATTR_MEDIA_CONTENT_ID: "0" * 4300 + "1/1"},
+            "0" * 4300 + "1/1",
+            id="zeros_4300_one",
+        ),
     ],
 )
 async def test_browse_media_rejects_an_invalid_season_id(
@@ -4276,10 +4344,10 @@ async def test_browse_media_rejects_an_invalid_season_id(
 @pytest.mark.parametrize(
     ("media_type", "media_id", "method", "title"),
     [
-        (MediaType.ALBUM, "", "get_albums", "Albums"),
-        (MediaType.ARTIST, "", "get_artists", "Artists"),
-        (MediaType.ARTIST, "4", "get_albums", "The Lanterns"),
-        (MediaType.ALBUM, "10", "get_songs", "First Light"),
+        pytest.param(MediaType.ALBUM, "", "get_albums", "Albums", id="albums"),
+        pytest.param(MediaType.ARTIST, "", "get_artists", "Artists", id="artists"),
+        pytest.param(MediaType.ARTIST, "4", "get_albums", "The Lanterns", id="artist"),
+        pytest.param(MediaType.ALBUM, "10", "get_songs", "First Light", id="album"),
     ],
 )
 async def test_browse_media_empty_music_library(
@@ -4336,7 +4404,11 @@ async def test_browse_image_with_an_id_that_is_not_a_number(
 
 @pytest.mark.usefixtures("mock_connection")
 @pytest.mark.parametrize(
-    "error", [ProtocolError("Unknown method"), TransportError("Connection lost")]
+    "error",
+    [
+        pytest.param(ProtocolError("Unknown method"), id="protocol"),
+        pytest.param(TransportError("Connection lost"), id="transport"),
+    ],
 )
 async def test_browse_image_when_kodi_fails(
     hass: HomeAssistant,
@@ -4383,34 +4455,44 @@ async def test_browse_media_empty_video_library(
 @pytest.mark.parametrize(
     ("media_type", "media_id", "requests"),
     [
-        (
+        pytest.param(
             MediaType.ALBUM,
             "0010",
             {"get_album_details": {"album_id": 10}, "get_songs": {"album_id": 10}},
+            id="album",
         ),
-        (
+        pytest.param(
             MediaType.ALBUM,
             "0" * 4299 + "1",
             {"get_album_details": {"album_id": 1}, "get_songs": {"album_id": 1}},
+            id="album_zeros_4299_one",
         ),
-        (
+        pytest.param(
             MediaType.ARTIST,
             "4",
             {"get_albums": {"artist_id": 4}, "get_artist_details": {"artist_id": 4}},
+            id="artist",
         ),
-        (
+        pytest.param(
             MediaType.TVSHOW,
             "3",
             {
                 "get_seasons": {"tv_show_id": 3},
                 "get_tv_show_details": {"tv_show_id": 3},
             },
+            id="tv_show",
         ),
-        (MediaType.SEASON, "3/0", {"get_episodes": {"tv_show_id": 3, "season_id": 0}}),
-        (
+        pytest.param(
+            MediaType.SEASON,
+            "3/0",
+            {"get_episodes": {"tv_show_id": 3, "season_id": 0}},
+            id="season_zero",
+        ),
+        pytest.param(
             MediaType.SEASON,
             "0003/00",
             {"get_episodes": {"tv_show_id": 3, "season_id": 0}},
+            id="season_zeros",
         ),
     ],
 )
@@ -4471,7 +4553,13 @@ async def test_browse_media_item_thumbnail_for_an_external_client(
 
 
 @pytest.mark.usefixtures("mock_connection")
-@pytest.mark.parametrize("media_type", [MediaType.MOVIE, MediaType.CHANNEL])
+@pytest.mark.parametrize(
+    "media_type",
+    [
+        pytest.param(MediaType.MOVIE, id="movie"),
+        pytest.param(MediaType.CHANNEL, id="channel"),
+    ],
+)
 async def test_browse_media_item_that_is_not_a_folder(
     hass: HomeAssistant,
     mock_config_entry: MockConfigEntry,
@@ -4493,7 +4581,11 @@ async def test_browse_media_item_that_is_not_a_folder(
 
 @pytest.mark.usefixtures("mock_connection")
 @pytest.mark.parametrize(
-    ("media_type", "media_id"), [(MediaType.SEASON, "1/0"), (MediaType.TVSHOW, "1")]
+    ("media_type", "media_id"),
+    [
+        pytest.param(MediaType.SEASON, "1/0", id="season"),
+        pytest.param(MediaType.TVSHOW, "1", id="tv_show"),
+    ],
 )
 async def test_browse_media_item_without_an_image_has_no_thumbnail(
     hass: HomeAssistant,
@@ -4521,15 +4613,17 @@ async def test_browse_media_item_without_an_image_has_no_thumbnail(
 @pytest.mark.parametrize(
     ("movie", "path"),
     [
-        ({"thumbnail": "", "art": {}}, None),
-        ({"thumbnail": ""}, None),
-        (
+        pytest.param({"thumbnail": "", "art": {}}, None, id="empty"),
+        pytest.param({"thumbnail": ""}, None, id="no_art"),
+        pytest.param(
             {"thumbnail": "image://thumb/", "art": {}},
             f"/api/media_player_proxy/{ENTITY_ID}/browse_media/movie/7",
+            id="thumbnail",
         ),
-        (
+        pytest.param(
             {"thumbnail": "", "art": {"poster": "image://poster/"}},
             f"/api/media_player_proxy/{ENTITY_ID}/browse_media/movie/7",
+            id="poster",
         ),
     ],
 )
@@ -4913,7 +5007,7 @@ async def test_available_while_a_turn_on_automation_exists(
     await hass.services.async_call(
         automation.DOMAIN,
         "turn_off",
-        {ATTR_ENTITY_ID: "automation.turn_on_kodi"},
+        {ATTR_ENTITY_ID: TURN_ON_AUTOMATION},
         blocking=True,
     )
     assert hass.states.get(ENTITY_ID).state == STATE_UNAVAILABLE
@@ -4982,7 +5076,9 @@ HALFWAY_METHODS = [
 ]
 
 
-@pytest.mark.parametrize("method", HALFWAY_METHODS)
+@pytest.mark.parametrize(
+    "method", [pytest.param(value, id=value) for value in HALFWAY_METHODS]
+)
 async def test_poll_failing_halfway_keeps_kodi_unavailable(
     hass: HomeAssistant,
     mock_config_entry: MockConfigEntry,
@@ -5016,7 +5112,9 @@ async def test_poll_failing_halfway_keeps_kodi_unavailable(
     assert info_records(caplog, "Kodi at 1.1.1.1 is available again") == 1
 
 
-@pytest.mark.parametrize("method", HALFWAY_METHODS)
+@pytest.mark.parametrize(
+    "method", [pytest.param(value, id=value) for value in HALFWAY_METHODS]
+)
 async def test_poll_failing_halfway_turns_kodi_off(
     hass: HomeAssistant,
     mock_config_entry: MockConfigEntry,
@@ -5137,7 +5235,7 @@ async def test_automation_removed_while_a_poll_is_pending(
     await hass.services.async_call(
         automation.DOMAIN,
         "turn_off",
-        {ATTR_ENTITY_ID: "automation.turn_on_kodi"},
+        {ATTR_ENTITY_ID: TURN_ON_AUTOMATION},
         blocking=True,
     )
     assert hass.states.get(ENTITY_ID).state == STATE_UNAVAILABLE
@@ -5581,7 +5679,11 @@ async def test_browse_media_tv_show_and_season_are_playable(
 
 @pytest.mark.usefixtures("mock_connection")
 @pytest.mark.parametrize(
-    ("media_id", "title"), [("1/9", "Season 9"), ("0001/00", "Season 0")]
+    ("media_id", "title"),
+    [
+        pytest.param("1/9", "Season 9", id="season_9"),
+        pytest.param("0001/00", "Season 0", id="season_zero"),
+    ],
 )
 async def test_browse_media_season_kodi_does_not_list(
     hass: HomeAssistant,
@@ -6103,7 +6205,13 @@ async def test_browse_image_asks_kodi_for_the_item_only(
 
 
 @pytest.mark.usefixtures("mock_connection")
-@pytest.mark.parametrize("media_type", ["library_music", "playlist"])
+@pytest.mark.parametrize(
+    "media_type",
+    [
+        pytest.param("library_music", id="library_music"),
+        pytest.param("playlist", id="playlist"),
+    ],
+)
 async def test_browse_image_of_a_type_without_images(
     hass: HomeAssistant,
     hass_client: ClientSessionGenerator,
@@ -6377,7 +6485,13 @@ async def test_play_media_relative_url(
 
 
 @pytest.mark.usefixtures("mock_connection")
-@pytest.mark.parametrize("media_type", [MediaType.MUSIC, MediaType.ALBUM])
+@pytest.mark.parametrize(
+    "media_type",
+    [
+        pytest.param(MediaType.MUSIC, id="music"),
+        pytest.param(MediaType.ALBUM, id="album"),
+    ],
+)
 async def test_play_media_from_a_media_source(
     hass: HomeAssistant,
     hass_client_no_auth: ClientSessionGenerator,
@@ -6577,7 +6691,9 @@ async def test_search_media_without_results(
 
 
 @pytest.mark.usefixtures("mock_connection")
-@pytest.mark.parametrize("search_query", ["", "   "])
+@pytest.mark.parametrize(
+    "search_query", [pytest.param("", id="empty"), pytest.param("   ", id="spaces")]
+)
 async def test_search_media_rejects_an_empty_query(
     hass: HomeAssistant,
     mock_config_entry: MockConfigEntry,
@@ -6600,8 +6716,12 @@ async def test_search_media_rejects_an_empty_query(
 @pytest.mark.parametrize(
     ("error", "translation_key"),
     [
-        (ProtocolError(-32602, "Invalid params.", {}), "kodi_error"),
-        (TransportError("Connection lost"), "communication_error"),
+        pytest.param(
+            ProtocolError(-32602, "Invalid params.", {}), "kodi_error", id="protocol"
+        ),
+        pytest.param(
+            TransportError("Connection lost"), "communication_error", id="transport"
+        ),
     ],
 )
 async def test_search_media_kodi_error(
@@ -6749,8 +6869,12 @@ async def test_search_media_asks_every_list_at_once(
 @pytest.mark.parametrize(
     ("error", "translation_key"),
     [
-        (ProtocolError(-32602, "Invalid params.", {}), "kodi_error"),
-        (TransportError("Connection lost"), "communication_error"),
+        pytest.param(
+            ProtocolError(-32602, "Invalid params.", {}), "kodi_error", id="protocol"
+        ),
+        pytest.param(
+            TransportError("Connection lost"), "communication_error", id="transport"
+        ),
     ],
 )
 async def test_search_media_error_stops_the_other_requests(

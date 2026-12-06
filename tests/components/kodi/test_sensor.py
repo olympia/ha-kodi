@@ -372,7 +372,10 @@ async def test_unavailable_after_failed_refresh(
 
 
 @websocket
-@pytest.mark.parametrize("notification", [av_start, av_change])
+@pytest.mark.parametrize(
+    "notification",
+    [pytest.param(av_start, id="av_start"), pytest.param(av_change, id="av_change")],
+)
 async def test_refresh_on_stream_change(
     hass: HomeAssistant,
     mock_config_entry: MockConfigEntry,

@@ -117,7 +117,11 @@ async def test_send_message_to_a_page_that_is_not_json(
 
 @pytest.mark.parametrize(
     ("displaytime", "sent"),
-    [(1500, 1500), ("5000", 5000), (2500.9, 2500)],
+    [
+        pytest.param(1500, 1500, id="minimum"),
+        pytest.param("5000", 5000, id="text"),
+        pytest.param(2500.9, 2500, id="fraction"),
+    ],
 )
 async def test_send_message_with_displaytime(
     hass: HomeAssistant, displaytime: Any, sent: int
@@ -140,7 +144,16 @@ async def test_send_message_with_displaytime(
 
 
 @pytest.mark.parametrize(
-    "displaytime", [1499, "5", "abc", "5000.5", None, math.inf, [5000]]
+    "displaytime",
+    [
+        pytest.param(1499, id="below_minimum"),
+        pytest.param("5", id="text_below_minimum"),
+        pytest.param("abc", id="word"),
+        pytest.param("5000.5", id="text_fraction"),
+        pytest.param(None, id="none"),
+        pytest.param(math.inf, id="infinite"),
+        pytest.param([5000], id="list"),
+    ],
 )
 async def test_send_message_with_invalid_displaytime(
     hass: HomeAssistant, displaytime: Any
