@@ -4267,60 +4267,6 @@ async def test_browse_media_rejects_an_invalid_season_id(
 
 
 @pytest.mark.usefixtures("mock_connection")
-async def test_browse_media_season(
-    hass: HomeAssistant,
-    mock_config_entry: MockConfigEntry,
-    mock_kodi: MagicMock,
-) -> None:
-    """Test browsing a season lists its episodes."""
-    mock_kodi.get_episodes.return_value = {
-        "episodes": [{"episodeid": 9, "label": "Pilot", "seasonid": 3, "tvshowid": 1}]
-    }
-    mock_kodi.get_season_details.return_value = {
-        "seasondetails": {"label": "Season 2", "art": {}}
-    }
-    await setup_integration(hass, mock_config_entry)
-
-    result = await browse_media_action(
-        hass, {ATTR_MEDIA_CONTENT_TYPE: MediaType.SEASON, ATTR_MEDIA_CONTENT_ID: "1/2"}
-    )
-
-    assert result["title"] == "Season 2"
-    assert browsed_children(result) == [("Pilot", MediaType.EPISODE, "9")]
-    assert mock_kodi.get_episodes.call_args.kwargs["tv_show_id"] == 1
-    assert mock_kodi.get_episodes.call_args.kwargs["season_id"] == 2
-    assert mock_kodi.get_season_details.call_args.kwargs["season_id"] == 3
-
-
-@pytest.mark.usefixtures("mock_connection")
-@pytest.mark.parametrize(
-    ("media_id", "title"), [("1/9", "Season 9"), ("0001/00", "Season 0")]
-)
-async def test_browse_media_empty_season(
-    hass: HomeAssistant,
-    mock_config_entry: MockConfigEntry,
-    mock_kodi: MagicMock,
-    media_id: str,
-    title: str,
-) -> None:
-    """Test a season without episodes is an empty folder named after its number."""
-    mock_kodi.get_episodes.return_value = {
-        "limits": {"start": 0, "end": 0, "total": 0},
-        "episodes": [],
-    }
-    await setup_integration(hass, mock_config_entry)
-
-    result = await browse_media_action(
-        hass,
-        {ATTR_MEDIA_CONTENT_TYPE: MediaType.SEASON, ATTR_MEDIA_CONTENT_ID: media_id},
-    )
-
-    assert result["title"] == title
-    assert result["children"] == []
-    mock_kodi.get_season_details.assert_not_called()
-
-
-@pytest.mark.usefixtures("mock_connection")
 @pytest.mark.parametrize(
     ("media_type", "media_id", "method", "title"),
     [
@@ -5468,6 +5414,158 @@ def kodi_details(
         return {key: sent_fields(details, fields, properties)}
 
     return reply
+
+
+# Kodi lists a special that airs before season 1 with the episodes of season 1
+SEASON_ONE_EPISODES = kodi_list(
+    "episodes",
+    ["episodeid"],
+    [
+        {"episodeid": 50, "label": "Christmas Special", "thumbnail": "", "art": {}},
+        {
+            "episodeid": 9,
+            "label": "Pilot",
+            "thumbnail": "image://pilot/",
+            "art": {"thumb": "image://pilot/"},
+        },
+    ],
+)
+SEASONS = kodi_list(
+    "seasons",
+    ["seasonid"],
+    [
+        {
+            "seasonid": 30,
+            "label": "Specials",
+            "season": 0,
+            "thumbnail": "",
+            "art": {"poster": "image://specials/"},
+        },
+        {
+            "seasonid": 31,
+            "label": "First Season",
+            "season": 1,
+            "thumbnail": "",
+            "art": {"poster": "image://season1/"},
+        },
+    ],
+)
+SEASONS_WITHOUT_POSTERS = kodi_list(
+    "seasons",
+    ["seasonid"],
+    [
+        {
+            "seasonid": 30,
+            "label": "Specials",
+            "season": 0,
+            "thumbnail": "image://specials/",
+            "art": {"thumb": "image://specials/"},
+        },
+        {
+            "seasonid": 31,
+            "label": "First Season",
+            "season": 1,
+            "thumbnail": "image://season1/",
+            "art": {"thumb": "image://season1/"},
+        },
+    ],
+)
+
+
+@pytest.mark.usefixtures("mock_connection")
+async def test_browse_media_season(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_kodi: MagicMock,
+) -> None:
+    """Test browsing a season lists its episodes under the name of the season."""
+    mock_kodi.get_episodes.side_effect = SEASON_ONE_EPISODES
+    mock_kodi.get_seasons.side_effect = SEASONS
+    await setup_integration(hass, mock_config_entry)
+
+    result = await browse_media_action(
+        hass, {ATTR_MEDIA_CONTENT_TYPE: MediaType.SEASON, ATTR_MEDIA_CONTENT_ID: "7/1"}
+    )
+
+    assert result["title"] == "First Season"
+    assert browsed_children(result) == [
+        ("Christmas Special", MediaType.EPISODE, "50"),
+        ("Pilot", MediaType.EPISODE, "9"),
+    ]
+    assert [child["thumbnail"] is not None for child in result["children"]] == [
+        False,
+        True,
+    ]
+    assert mock_kodi.get_episodes.call_args.kwargs["tv_show_id"] == 7
+    assert mock_kodi.get_episodes.call_args.kwargs["season_id"] == 1
+    assert mock_kodi.get_seasons.call_args.kwargs["tv_show_id"] == 7
+
+
+@pytest.mark.usefixtures("mock_connection")
+@pytest.mark.parametrize(
+    "seasons",
+    [
+        pytest.param(SEASONS, id="poster"),
+        pytest.param(SEASONS_WITHOUT_POSTERS, id="thumbnail"),
+    ],
+)
+async def test_browse_image_of_a_season(
+    hass: HomeAssistant,
+    hass_client: ClientSessionGenerator,
+    aioclient_mock: AiohttpClientMocker,
+    mock_config_entry: MockConfigEntry,
+    mock_kodi: MagicMock,
+    seasons: Callable[..., Awaitable[dict[str, Any]]],
+) -> None:
+    """Test the image of a browsed season is the image of that season."""
+    mock_kodi.get_episodes.side_effect = SEASON_ONE_EPISODES
+    mock_kodi.get_seasons.side_effect = seasons
+    aioclient_mock.get(
+        mock_kodi.thumbnail_url("image://specials/"), content=b"specials"
+    )
+    aioclient_mock.get(mock_kodi.thumbnail_url("image://season1/"), content=b"season1")
+    await setup_integration(hass, mock_config_entry)
+    client = await hass_client()
+
+    response = await client.get(
+        f"/api/media_player_proxy/{ENTITY_ID}/browse_media/season/1/1"
+    )
+
+    assert response.status == HTTPStatus.OK
+    assert await response.read() == b"season1"
+
+
+@pytest.mark.usefixtures("mock_connection")
+@pytest.mark.parametrize(
+    ("media_id", "title"), [("1/9", "Season 9"), ("0001/00", "Season 0")]
+)
+async def test_browse_media_season_kodi_does_not_list(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_kodi: MagicMock,
+    media_id: str,
+    title: str,
+) -> None:
+    """Test a season Kodi does not list is an empty folder named after its number."""
+    mock_kodi.get_episodes.return_value = {
+        "limits": {"start": 0, "end": 0, "total": 0},
+        "episodes": [],
+    }
+    mock_kodi.get_seasons.side_effect = kodi_list(
+        "seasons",
+        ["seasonid"],
+        [{"seasonid": 31, "label": "First Season", "season": 1, "art": {}}],
+    )
+    await setup_integration(hass, mock_config_entry)
+
+    result = await browse_media_action(
+        hass,
+        {ATTR_MEDIA_CONTENT_TYPE: MediaType.SEASON, ATTR_MEDIA_CONTENT_ID: media_id},
+    )
+
+    assert result["title"] == title
+    assert result["children"] == []
+    assert result["thumbnail"] is None
 
 
 EXAMPLE_ALBUMS = kodi_list(

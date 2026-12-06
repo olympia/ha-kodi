@@ -376,19 +376,26 @@ async def get_media_info(media_library, search_id, search_type):
         media = await media_library.get_episodes(
             tv_show_id=tv_show_id,
             season_id=season_id,
-            properties=["thumbnail", "tvshowid", "seasonid", "art"],
+            properties=["thumbnail", "art"],
         )
         media = media.get("episodes", [])
-        if media:
-            season = await media_library.get_season_details(
-                season_id=int(media[0]["seasonid"]), properties=properties
-            )
+        # The episodes of a season can include specials Kodi sorts into it
+        seasons = await media_library.get_seasons(
+            tv_show_id=tv_show_id, properties=["season", "thumbnail", "art"]
+        )
+        season = next(
+            (
+                item
+                for item in seasons.get("seasons", [])
+                if item["season"] == season_id
+            ),
+            None,
+        )
+        if season:
             thumbnail = media_library.thumbnail_url(
-                season["seasondetails"]["art"].get(
-                    "poster", season["seasondetails"].get("thumbnail")
-                )
+                season["art"].get("poster", season.get("thumbnail"))
             )
-            title = season["seasondetails"]["label"]
+            title = season["label"]
         else:
             title = f"Season {season_id}"
 
