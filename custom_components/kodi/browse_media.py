@@ -2,7 +2,6 @@
 
 import asyncio
 import contextlib
-import logging
 
 from homeassistant.components import media_source
 from homeassistant.components.media_player import (
@@ -24,7 +23,6 @@ PLAYABLE_MEDIA_TYPES = [
 CONTAINER_TYPES_SPECIFIC_MEDIA_CLASS = {
     MediaType.ALBUM: MediaClass.ALBUM,
     MediaType.ARTIST: MediaClass.ARTIST,
-    MediaType.PLAYLIST: MediaClass.PLAYLIST,
     MediaType.SEASON: MediaClass.SEASON,
     MediaType.TVSHOW: MediaClass.TV_SHOW,
 }
@@ -34,18 +32,11 @@ CHILD_TYPE_MEDIA_CLASS = {
     MediaType.ALBUM: MediaClass.ALBUM,
     MediaType.ARTIST: MediaClass.ARTIST,
     MediaType.MOVIE: MediaClass.MOVIE,
-    MediaType.PLAYLIST: MediaClass.PLAYLIST,
     MediaType.TRACK: MediaClass.TRACK,
     MediaType.TVSHOW: MediaClass.TV_SHOW,
     MediaType.CHANNEL: MediaClass.CHANNEL,
     MediaType.EPISODE: MediaClass.EPISODE,
 }
-
-_LOGGER = logging.getLogger(__name__)
-
-
-class UnknownMediaType(BrowseError):
-    """Unknown media type."""
 
 
 async def build_item_response(media_library, payload, get_thumbnail_url=None):
@@ -153,11 +144,7 @@ async def item_payload(item, get_thumbnail_url=None):
         can_expand = True
 
     if media_class is None:
-        try:
-            media_class = CHILD_TYPE_MEDIA_CLASS[media_content_type]
-        except KeyError as err:
-            _LOGGER.debug("Unknown media type received: %s", media_content_type)
-            raise UnknownMediaType from err
+        media_class = CHILD_TYPE_MEDIA_CLASS[media_content_type]
 
     if "art" in item:
         thumbnail = item["art"].get("poster", item.get("thumbnail"))
