@@ -1575,6 +1575,37 @@ async def test_websocket_keypress(
 
 
 @websocket
+async def test_websocket_keypress_before_version(
+    hass: HomeAssistant,
+    entity_registry: er.EntityRegistry,
+    mock_config_entry: MockConfigEntry,
+    mock_connection: MagicMock,
+    mock_kodi: MagicMock,
+) -> None:
+    """Test a key press before the version is read names the device."""
+    mock_connection.connected = False
+    mock_connection.connect.side_effect = CannotConnectError
+    await setup_integration(hass, mock_config_entry)
+
+    async def connect() -> None:
+        mock_connection.connected = True
+
+    mock_connection.connect.side_effect = connect
+    mock_kodi.get_application_properties.side_effect = TransportError("Timed out")
+    async_fire_time_changed(hass, dt_util.utcnow() + WATCHDOG_INTERVAL)
+    await hass.async_block_till_done()
+    events = async_capture_events(hass, f"{DOMAIN}_keypress")
+
+    mock_connection.server.Other.OnKeyPress("xbmc", {"key": "volume_up"})
+    await hass.async_block_till_done()
+
+    assert mock_connection.connected
+    assert [event.data["device_id"] for event in events] == [
+        entity_registry.async_get(ENTITY_ID).device_id
+    ]
+
+
+@websocket
 @pytest.mark.parametrize("notification", ["OnQuit", "OnRestart", "OnSleep"])
 async def test_websocket_system_notification(
     hass: HomeAssistant,

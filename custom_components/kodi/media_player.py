@@ -310,6 +310,8 @@ class KodiEntity(MediaPlayerEntity):
     @override
     async def async_added_to_hass(self) -> None:
         """Subscribe to the notifications of Kodi."""
+        if self.device_entry:
+            self._device_id = self.device_entry.id
         if (entry := self.registry_entry) and entry.device_id:
             self.async_on_remove(
                 self._turn_on_action.async_register(
@@ -365,12 +367,11 @@ class KodiEntity(MediaPlayerEntity):
 
     @callback
     def _async_update_device(self) -> None:
-        """Store the Kodi version on the device, and keep the device ID."""
+        """Store the Kodi version on the device."""
         if self.device_entry:
             dr.async_get(self.hass).async_update_device(
                 self.device_entry.id, sw_version=self._manager.version
             )
-            self._device_id = self.device_entry.id
 
     async def async_update(self) -> None:
         """Retrieve latest state."""
