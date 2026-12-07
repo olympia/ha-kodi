@@ -10,7 +10,7 @@
     'config': dict({
       'port': 8080,
       'ssl': False,
-      'ws_port': 9090,
+      'ws_port': None,
     }),
     'connection': dict({
       'connected': True,
@@ -22,7 +22,7 @@
     }),
   })
 # ---
-# name: test_diagnostics_disconnected
+# name: test_diagnostics_disconnected[websocket]
   dict({
     'config': dict({
       'port': 8080,
@@ -31,7 +31,7 @@
     }),
     'connection': dict({
       'connected': False,
-      'websocket': False,
+      'websocket': True,
     }),
   })
 # ---
@@ -40,7 +40,7 @@
     'config': dict({
       'port': 8080,
       'ssl': False,
-      'ws_port': 9090,
+      'ws_port': None,
     }),
     'connection': dict({
       'connected': True,
@@ -54,7 +54,7 @@
     'config': dict({
       'port': 8080,
       'ssl': False,
-      'ws_port': 9090,
+      'ws_port': None,
     }),
     'connection': dict({
       'connected': True,
@@ -68,7 +68,7 @@
     'config': dict({
       'port': 8080,
       'ssl': False,
-      'ws_port': 9090,
+      'ws_port': None,
     }),
     'connection': dict({
       'connected': True,

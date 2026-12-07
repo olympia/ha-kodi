@@ -81,10 +81,6 @@ async def test_setup_rejected_credentials(
     """Test setup fails and starts reauth when the web server rejects the login."""
     mock_connection.connected = connected
 
-    async def connect() -> None:
-        mock_connection.connected = True
-
-    mock_connection.connect.side_effect = connect
     mock_http_kodi.ping.side_effect = InvalidAuthError
 
     await setup_integration(hass, mock_config_entry)

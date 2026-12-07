@@ -32,6 +32,8 @@ async def test_diagnostics(
 
 
 @pytest.mark.usefixtures("mock_kodi")
+# Only a WebSocket connection can be lost
+@pytest.mark.parametrize("can_subscribe", [pytest.param(True, id="websocket")])
 async def test_diagnostics_disconnected(
     hass: HomeAssistant,
     hass_client: ClientSessionGenerator,
@@ -41,7 +43,8 @@ async def test_diagnostics_disconnected(
 ) -> None:
     """Test diagnostics when Kodi is not connected."""
     await setup_integration(hass, mock_config_entry)
-    mock_connection.connected = False
+    mock_connection.lose_connection()
+    await hass.async_block_till_done()
 
     assert (
         await get_diagnostics_for_config_entry(hass, hass_client, mock_config_entry)

@@ -3,6 +3,7 @@
 import asyncio
 from collections.abc import Awaitable, Callable, Generator
 import inspect
+import itertools
 from typing import Any
 from unittest.mock import MagicMock, create_autospec, patch
 
@@ -38,8 +39,8 @@ def unique_id() -> str | None:
 
 
 @pytest.fixture
-def mock_config_entry(unique_id: str | None) -> MockConfigEntry:
-    """Return a Kodi config entry."""
+def mock_config_entry(unique_id: str | None, can_subscribe: bool) -> MockConfigEntry:
+    """Return a Kodi config entry, with a WebSocket port when it can subscribe."""
     return MockConfigEntry(
         domain=DOMAIN,
         title="name",
@@ -51,7 +52,7 @@ def mock_config_entry(unique_id: str | None) -> MockConfigEntry:
             CONF_NAME: "name",
             CONF_HOST: "1.1.1.1",
             CONF_PORT: 8080,
-            CONF_WS_PORT: 9090,
+            CONF_WS_PORT: 9090 if can_subscribe else None,
             CONF_USERNAME: "user",
             CONF_PASSWORD: "pass",
             CONF_SSL: False,
@@ -75,12 +76,14 @@ def mock_http_connection() -> MagicMock:
 def mock_connection(
     can_subscribe: bool, mock_http_connection: MagicMock
 ) -> Generator[MagicMock]:
-    """Return a connected Kodi connection."""
+    """Return the Kodi connection of the entry, which connects like PyKodi's."""
     connection = MagicMock(
         spec=KodiWSConnection if can_subscribe else KodiHTTPConnection
     )
-    connection.connected = True
+    # A WebSocket connection is connected by connect(), an HTTP one always
+    connection.connected = not can_subscribe
     connection.can_subscribe = can_subscribe
+    connection.server = Notifications()
     subscriptions: dict[str, list[Callable[[str, Any], Any]]] = {}
 
     def subscribe(
@@ -145,20 +148,50 @@ def mock_connection(
     connection.lose_connection = lose_connection
 
     async def close() -> None:
-        connection.connected = False
+        # A real HTTP connection stays connected after close()
+        connection.connected = not can_subscribe
 
     connection.close.side_effect = close
+
+    async def connect() -> None:
+        connection.connected = True
+
+    connection.connect.side_effect = connect
+    # The setup asks for the connection of the entry, then for the HTTP
+    # connection it checks the credentials over
+    connections = itertools.cycle(
+        [(9090 if can_subscribe else None, connection), (None, mock_http_connection)]
+    )
 
     def get_kodi_connection(
         host: str, port: int, ws_port: int | None, *args: Any, **kwargs: Any
     ) -> MagicMock:
-        return connection if ws_port is not None else mock_http_connection
+        expected_ws_port, kodi_connection = next(connections)
+        assert ws_port == expected_ws_port
+        return kodi_connection
 
     with patch(
         "custom_components.kodi.get_kodi_connection",
         side_effect=get_kodi_connection,
     ):
         yield connection
+
+
+class Notifications:
+    """The server of a mock connection, which the tests send notifications on.
+
+    A notification no handler subscribed to does nothing, as in PyKodi.
+    """
+
+    def __getattr__(self, name: str) -> Notifications:
+        """Return the namespace or the notification of this name."""
+        child = Notifications()
+        setattr(self, name, child)
+        return child
+
+    def __call__(self, sender: str, data: Any) -> Awaitable[list[Any]]:
+        """Send the notification, which no handler subscribed to."""
+        return asyncio.gather()
 
 
 @pytest.fixture

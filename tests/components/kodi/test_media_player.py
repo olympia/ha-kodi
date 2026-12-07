@@ -243,12 +243,6 @@ async def test_added_with_the_state_of_kodi(
     mock_kodi: MagicMock,
 ) -> None:
     """Test the media player is added and reloaded with the state Kodi reports."""
-
-    async def connect() -> None:
-        # The unload closed the connection, the reload connects it again
-        mock_connection.connected = True
-
-    mock_connection.connect.side_effect = connect
     await set_playing(hass, mock_kodi)
     delay_players(mock_kodi)
     events = async_capture_events(hass, EVENT_STATE_CHANGED)
@@ -748,18 +742,28 @@ async def test_dynamic_range(
     assert state.attributes[ATTR_DYNAMIC_RANGE] == expected_dynamic_range
 
 
-@pytest.mark.usefixtures("mock_kodi")
+@pytest.mark.parametrize(
+    ("can_subscribe", "connect_error"),
+    [
+        pytest.param(True, CannotConnectError, id="websocket"),
+        # An HTTP connection stays connected, only its requests fail
+        pytest.param(False, None, id="http"),
+    ],
+)
 async def test_no_dynamic_range_when_off(
     hass: HomeAssistant,
     mock_config_entry: MockConfigEntry,
     mock_connection: MagicMock,
-    freezer: FrozenDateTimeFactory,
+    mock_kodi: MagicMock,
+    connect_error: type[Exception] | None,
 ) -> None:
     """Test the dynamic range attribute is not set while Kodi is off."""
-    mock_connection.connected = False
+    mock_connection.connect.side_effect = connect_error
+    mock_kodi.get_players.side_effect = TransportError("Connection refused")
     await setup_integration(hass, mock_config_entry)
 
-    await advance_time(hass, freezer, SCAN_INTERVAL)
+    # Without an automation an unreachable Kodi is unavailable, not off
+    await attach_turn_on_automation(hass)
 
     state = hass.states.get(ENTITY_ID)
     assert state.state == MediaPlayerState.OFF
@@ -1248,11 +1252,6 @@ async def test_websocket_reconnect_during_refresh(
     freezer: FrozenDateTimeFactory,
 ) -> None:
     """Test a reconnect while a refresh on the new connection waits for Kodi."""
-
-    async def connect() -> None:
-        mock_connection.connected = True
-
-    mock_connection.connect.side_effect = connect
     await setup_integration(hass, mock_config_entry)
     mock_connection.lose_connection()
     await hass.async_block_till_done()
@@ -1286,11 +1285,6 @@ async def test_websocket_stop_before_version_keeps_refresh(
     mock_kodi: MagicMock,
 ) -> None:
     """Test a stop while the version read times out keeps the refresh asked for."""
-
-    async def connect() -> None:
-        mock_connection.connected = True
-
-    mock_connection.connect.side_effect = connect
     await setup_integration(hass, mock_config_entry)
     mock_connection.lose_connection()
     await hass.async_block_till_done()
@@ -1429,11 +1423,6 @@ async def test_websocket_stop_during_refresh_after_reconnect(
     freezer: FrozenDateTimeFactory,
 ) -> None:
     """Test a stop while the refresh after a reconnect waits for the players."""
-
-    async def connect() -> None:
-        mock_connection.connected = True
-
-    mock_connection.connect.side_effect = connect
     await setup_integration(hass, mock_config_entry)
     mock_connection.lose_connection()
     await hass.async_block_till_done()
@@ -1461,11 +1450,6 @@ async def test_websocket_stop_before_version_after_reconnect(
     freezer: FrozenDateTimeFactory,
 ) -> None:
     """Test a stop while the reconnect still waits for the version of Kodi."""
-
-    async def connect() -> None:
-        mock_connection.connected = True
-
-    mock_connection.connect.side_effect = connect
     await setup_integration(hass, mock_config_entry)
     # Without an automation an unreachable Kodi is unavailable whatever the stop does
     await attach_turn_on_automation(hass)
@@ -1732,11 +1716,6 @@ async def test_watchdog_logs_again_after_ping_failure_and_reconnect(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """Test a ping failing again after a reconnect is reported again."""
-
-    async def connect() -> None:
-        mock_connection.connected = True
-
-    mock_connection.connect.side_effect = connect
     await setup_integration(hass, mock_config_entry)
 
     mock_kodi.ping.side_effect = TransportError("Connection lost")
@@ -1800,11 +1779,6 @@ async def test_watchdog_reconnect_without_version(
     error: Exception,
 ) -> None:
     """Test a reconnected Kodi that does not report its version stays off."""
-
-    async def connect() -> None:
-        mock_connection.connected = True
-
-    mock_connection.connect.side_effect = connect
     await setup_integration(hass, mock_config_entry)
     get_application_properties = mock_kodi.get_application_properties.side_effect
 
@@ -1853,11 +1827,6 @@ async def test_watchdog_reconnects_after_quit(
     freezer: FrozenDateTimeFactory,
 ) -> None:
     """Test the state returns once Kodi is back after it quit."""
-
-    async def connect() -> None:
-        mock_connection.connected = True
-
-    mock_connection.connect.side_effect = connect
     await set_playing(hass, mock_kodi)
     await setup_integration(hass, mock_config_entry)
 
@@ -1883,13 +1852,9 @@ async def test_watchdog_reconnect_refreshes_state_and_version(
 ) -> None:
     """Test a reconnect after a silently lost connection refreshes the entity."""
 
-    async def connect() -> None:
-        mock_connection.connected = True
-
     async def get_application_properties(properties: list[str]) -> dict[str, Any]:
         return {"version": {"major": 22, "minor": 0}, "volume": 50, "muted": False}
 
-    mock_connection.connect.side_effect = connect
     await setup_integration(hass, mock_config_entry)
     assert hass.states.get(ENTITY_ID).state == MediaPlayerState.IDLE
 
@@ -2036,11 +2001,6 @@ async def test_removed_entity_ignores_kodi(
     freezer: FrozenDateTimeFactory,
 ) -> None:
     """Test an entity removed from a loaded entry no longer follows Kodi."""
-
-    async def connect() -> None:
-        mock_connection.connected = True
-
-    mock_connection.connect.side_effect = connect
     await setup_integration(hass, mock_config_entry)
     events = async_capture_events(hass, f"{DOMAIN}_keypress")
     entity_registry.async_remove(ENTITY_ID)
@@ -2050,6 +2010,9 @@ async def test_removed_entity_ignores_kodi(
     mock_connection.server.Player.OnPause("xbmc", player_notification(0))
     mock_connection.server.Other.OnKeyPress("xbmc", {"key": "volume_up"})
     await mock_connection.server.System.OnQuit("xbmc", None)
+    # The entry still handles the quit
+    mock_connection.close.assert_awaited_once()
+    assert not mock_connection.connected
     await advance_time(hass, freezer, WATCHDOG_INTERVAL)
 
     assert hass.states.get(ENTITY_ID) is None
@@ -2260,12 +2223,7 @@ async def test_websocket_update_does_not_log_available(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """Test a refresh while the watchdog reads no version keeps the outage open."""
-
-    async def connect() -> None:
-        mock_connection.connected = True
-
     await async_setup_component(hass, "homeassistant", {})
-    mock_connection.connect.side_effect = connect
     await setup_integration(hass, mock_config_entry)
     mock_connection.connected = False
     mock_kodi.get_application_properties.side_effect = ProtocolError(-32100, "Failed")
@@ -2291,12 +2249,7 @@ async def test_websocket_update_error_does_not_log_unavailable(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """Test a failed refresh over websocket leaves the outage to the watchdog."""
-
-    async def connect() -> None:
-        mock_connection.connected = True
-
     await async_setup_component(hass, "homeassistant", {})
-    mock_connection.connect.side_effect = connect
     await setup_integration(hass, mock_config_entry)
     mock_kodi.get_players.reset_mock()
     mock_kodi.get_players.side_effect = TransportError("No reply")
@@ -5424,10 +5377,6 @@ async def test_lost_connection_is_reported_at_once(
     """Test a lost WebSocket makes Kodi unavailable before the next watchdog run."""
     caplog.set_level(logging.INFO, logger="custom_components.kodi.connection")
 
-    async def connect() -> None:
-        mock_connection.connected = True
-
-    mock_connection.connect.side_effect = connect
     await set_playing(hass, mock_kodi)
     await setup_integration(hass, mock_config_entry)
 

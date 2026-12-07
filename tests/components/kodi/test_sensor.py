@@ -9,6 +9,7 @@ from unittest.mock import MagicMock, patch
 
 from freezegun.api import FrozenDateTimeFactory
 from jsonrpc_base.jsonrpc import ProtocolError, TransportError
+from pykodi import CannotConnectError
 import pytest
 from pytest_homeassistant.common import (
     MockConfigEntry,
@@ -290,12 +291,6 @@ async def test_added_with_the_streams_of_kodi(
     mock_kodi: MagicMock,
 ) -> None:
     """Test the sensors are added and reloaded with the streams Kodi plays."""
-
-    async def connect() -> None:
-        # The unload closed the connection, the reload connects it again
-        mock_connection.connected = True
-
-    mock_connection.connect.side_effect = connect
     await set_video(hass, mock_kodi, "hdr10")
     delay_players(mock_kodi)
     events = async_capture_events(hass, EVENT_STATE_CHANGED)
@@ -320,6 +315,7 @@ async def test_unavailable_while_kodi_is_off(
 ) -> None:
     """Test the dynamic range is unavailable while Kodi is off."""
     mock_connection.connected = False
+    mock_connection.connect.side_effect = CannotConnectError
     await set_video(hass, mock_kodi, "hdr10")
 
     await setup_integration(hass, mock_config_entry)
@@ -584,11 +580,6 @@ async def test_stop_during_refresh_after_reconnect(
     freezer: FrozenDateTimeFactory,
 ) -> None:
     """Test a stop during the refresh after a reconnect does not bring back HDR."""
-
-    async def connect() -> None:
-        mock_connection.connected = True
-
-    mock_connection.connect.side_effect = connect
     await set_video(hass, mock_kodi, "hdr10")
     await setup_integration(hass, mock_config_entry)
     await quit_kodi(mock_connection)
@@ -687,11 +678,6 @@ async def test_refresh_after_reconnect(
     freezer: FrozenDateTimeFactory,
 ) -> None:
     """Test the dynamic range is read again once the watchdog reconnects."""
-
-    async def connect() -> None:
-        mock_connection.connected = True
-
-    mock_connection.connect.side_effect = connect
     await set_video(hass, mock_kodi, "hdr10")
     await setup_integration(hass, mock_config_entry)
     await quit_kodi(mock_connection)
@@ -1080,6 +1066,7 @@ async def test_stream_sensors_unavailable_while_kodi_is_off(
 ) -> None:
     """Test the stream sensors are unavailable while Kodi is off."""
     mock_connection.connected = False
+    mock_connection.connect.side_effect = CannotConnectError
     await set_video(hass, mock_kodi, "hdr10")
 
     await setup_integration(hass, mock_config_entry)
