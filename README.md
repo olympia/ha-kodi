@@ -16,6 +16,7 @@ It is the Kodi integration of the Home Assistant Core dev branch with:
 - over WebSocket a lost connection makes Kodi unavailable at once, and not only at the next check 10 seconds later
 - the setup refuses a Kodi that is already set up at the same host and port, and discovery leaves a Kodi alone that was added by hand at the address it announces
 - a description for every field of the setup, with the current names of the Kodi settings
+- a reconfigure step that changes the host, port, SSL, WebSocket port, username and password of a Kodi
 - `kodi.add_to_playlist` raises an error for input it can not use, like a name that matches nothing in the music library, where it used to add the first item of the library
 - playing a TV show or a season with `media_player.play_media` and from the media browser: the episodes go to the video playlist of Kodi, sorted by season and episode, and that playlist plays. A TV show plays without its specials (season 0), a season 0 plays them. A season can be given as it is browsed, like `5/2`, or with its Kodi season ID.
 - a search of the Kodi library for the `media_player.search_media` action and for the search and play sentences of Assist: movies, episodes, albums, artists, songs and TV shows whose title or name contains the text, at most 20 of each kind and in this order. Assist plays the first one.
@@ -62,9 +63,13 @@ Kodi is found on the network through zeroconf, or added by hand under **Settings
 
 A Kodi that is already set up at the same host and port can not be added again.
 
+To change these settings later, open **Settings** > **Devices & services** > **Kodi** and choose **Reconfigure** in the menu of the Kodi. It checks the new settings like the setup does, and leaving the WebSocket port empty switches to HTTP only.
+
 ## Known limitations
 
-- A Kodi added by hand keeps the host and port it was added with, and does not follow an address change that discovery reports. There is no way yet to change them, a reconfigure step is on the roadmap.
+- A Kodi added by hand does not follow an address change that discovery reports. Change its host and port with **Reconfigure**.
+- **Reconfigure** can not check that the new host and port belong to the same Kodi, because Kodi tells its unique ID only to discovery.
+- Discovery keeps the host and port of a discovered Kodi at the address Kodi announces, also after **Reconfigure**. To reach a discovered Kodi at another address, like through a reverse proxy, add it by hand.
 - The duplicate check compares the host and port as entered. The same Kodi under another name, like its hostname and its IP address, can be added twice.
 - After you delete a Kodi that was added by hand, discovery offers it again only at its next announcement on the network. You can add it by hand again right away.
 
@@ -85,7 +90,6 @@ To go back to the built-in Kodi integration:
 Each item is a separate change, in the order of the planned core pull requests:
 
 - errors of media player commands and actions are raised instead of only logged
-- a reconfigure step to change the host, port and other settings of a Kodi
 - strict typing
 
 ## Development

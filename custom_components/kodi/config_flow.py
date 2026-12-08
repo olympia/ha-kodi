@@ -7,7 +7,7 @@ from typing import Any, override
 import probatio
 from pykodi import CannotConnectError, InvalidAuthError, Kodi, get_kodi_connection
 
-from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
+from homeassistant.config_entries import ConfigEntry, ConfigFlow, ConfigFlowResult
 from homeassistant.const import (
     CONF_HOST,
     CONF_NAME,
@@ -292,6 +292,67 @@ class KodiConfigFlow(ConfigFlow, domain=DOMAIN):
             errors=errors,
         )
 
+    async def async_step_reconfigure(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Change the connection details of Kodi."""
+        errors = {}
+        entry = self._get_reconfigure_entry()
+        data = dict(entry.data)
+
+        if user_input is not None:
+            data = {
+                **data,
+                CONF_HOST: user_input[CONF_HOST],
+                CONF_PORT: user_input[CONF_PORT],
+                CONF_SSL: user_input[CONF_SSL],
+                # 0 is no port, like in the ws_port step
+                CONF_WS_PORT: user_input.get(CONF_WS_PORT) or None,
+                CONF_USERNAME: user_input.get(CONF_USERNAME) or None,
+                CONF_PASSWORD: user_input.get(CONF_PASSWORD) or None,
+            }
+            if self._async_address_used_by_other_entry(entry, data):
+                return self.async_abort(reason="already_configured")
+
+            try:
+                await validate_http(self.hass, data)
+                await validate_ws(self.hass, data)
+            except InvalidAuth:
+                errors["base"] = "invalid_auth"
+            except WSCannotConnect:
+                errors["base"] = "ws_cannot_connect"
+            except CannotConnect:
+                errors["base"] = "cannot_connect"
+            except Exception:
+                _LOGGER.exception("Unexpected exception")
+                errors["base"] = "unknown"
+            else:
+                # Another flow can add or move an entry to this address meanwhile
+                if self._async_address_used_by_other_entry(entry, data):
+                    return self.async_abort(reason="already_configured")
+                return self.async_update_reload_and_abort(entry, data=data)
+
+        schema = probatio.Schema(
+            {
+                probatio.Required(CONF_HOST, default=data[CONF_HOST]): str,
+                probatio.Required(CONF_PORT, default=data[CONF_PORT]): int,
+                probatio.Required(CONF_SSL, default=data[CONF_SSL]): bool,
+                probatio.Optional(
+                    CONF_WS_PORT, description={"suggested_value": data[CONF_WS_PORT]}
+                ): int,
+                probatio.Optional(
+                    CONF_USERNAME, description={"suggested_value": data[CONF_USERNAME]}
+                ): str,
+                probatio.Optional(
+                    probatio.Secret(CONF_PASSWORD),
+                    description={"suggested_value": data[CONF_PASSWORD]},
+                ): str,
+            }
+        )
+        return self.async_show_form(
+            step_id="reconfigure", data_schema=schema, errors=errors
+        )
+
     @callback
     def _show_credentials_form(
         self, errors: dict[str, str] | None = None
@@ -341,6 +402,18 @@ class KodiConfigFlow(ConfigFlow, domain=DOMAIN):
 
         return self.async_show_form(
             step_id="ws_port", data_schema=schema, errors=errors or {}
+        )
+
+    @callback
+    def _async_address_used_by_other_entry(
+        self, entry: ConfigEntry, data: Mapping[str, Any]
+    ) -> bool:
+        """Return whether another entry has the host and port of the data."""
+        return any(
+            other.entry_id != entry.entry_id
+            and other.data[CONF_HOST] == data[CONF_HOST]
+            and other.data[CONF_PORT] == data[CONF_PORT]
+            for other in self._async_current_entries(include_ignore=False)
         )
 
     @callback

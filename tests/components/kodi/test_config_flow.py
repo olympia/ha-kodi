@@ -1,9 +1,9 @@
 """Test the Kodi config flow."""
 
 from collections.abc import Callable, Generator
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager
 from typing import Any
-from unittest.mock import ANY, AsyncMock, MagicMock, PropertyMock, patch
+from unittest.mock import ANY, AsyncMock, MagicMock, PropertyMock, call, patch
 
 from pykodi.kodi import KodiWSConnection
 import pytest
@@ -12,12 +12,14 @@ from pytest_homeassistant.common import MockConfigEntry
 from custom_components.kodi.config_flow import CannotConnectError, InvalidAuthError
 from custom_components.kodi.const import CONF_WS_PORT, DEFAULT_TIMEOUT, DOMAIN
 from homeassistant import config_entries
+from homeassistant.config_entries import ConfigFlowResult
 from homeassistant.const import (
     CONF_HOST,
     CONF_NAME,
     CONF_PASSWORD,
     CONF_PORT,
     CONF_SSL,
+    CONF_TIMEOUT,
     CONF_USERNAME,
 )
 from homeassistant.core import HomeAssistant
@@ -1166,6 +1168,273 @@ async def test_reauth_errors(
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "reauth_successful"
     assert entry.data[CONF_PASSWORD] == "new_password"
+
+
+RECONFIGURE_ENTRY_DATA = {
+    CONF_NAME: "Living room",
+    CONF_HOST: "1.1.1.1",
+    CONF_PORT: 8080,
+    CONF_WS_PORT: 9090,
+    CONF_USERNAME: "user",
+    CONF_PASSWORD: "password",
+    CONF_SSL: False,
+    CONF_TIMEOUT: DEFAULT_TIMEOUT,
+}
+RECONFIGURE_INPUT = {
+    CONF_HOST: "2.2.2.2",
+    CONF_PORT: 8081,
+    CONF_SSL: True,
+    CONF_WS_PORT: 9091,
+    CONF_USERNAME: "new_user",
+    CONF_PASSWORD: "new_password",
+}
+
+
+def _form_values(result: ConfigFlowResult) -> dict[str, Any]:
+    """Return the values a form shows, its suggested values and defaults."""
+    return {
+        str(key): key.description["suggested_value"]
+        if key.description
+        else key.default()
+        for key in result["data_schema"].schema
+    }
+
+
+@pytest.mark.parametrize(
+    "user_input",
+    [
+        pytest.param(RECONFIGURE_INPUT, id="new_address"),
+        pytest.param(
+            {**RECONFIGURE_INPUT, CONF_HOST: "1.1.1.1", CONF_PORT: 8080},
+            id="same_address",
+        ),
+    ],
+)
+async def test_reconfigure(hass: HomeAssistant, user_input: dict[str, Any]) -> None:
+    """Test reconfigure checks and stores the new connection details."""
+    _entry_at_address(port=8082).add_to_hass(hass)
+    # An ignored Kodi has no address
+    MockConfigEntry(
+        domain=DOMAIN,
+        source=config_entries.SOURCE_IGNORE,
+        unique_id="22222222-2222-2222-2222-222222222222",
+        data={},
+    ).add_to_hass(hass)
+    entry = MockConfigEntry(domain=DOMAIN, data=RECONFIGURE_ENTRY_DATA, unique_id=UUID)
+    entry.add_to_hass(hass)
+
+    result = await entry.start_reconfigure_flow(hass)
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "reconfigure"
+    assert result["errors"] == {}
+    assert _form_values(result) == {
+        CONF_HOST: "1.1.1.1",
+        CONF_PORT: 8080,
+        CONF_SSL: False,
+        CONF_WS_PORT: 9090,
+        CONF_USERNAME: "user",
+        CONF_PASSWORD: "password",
+    }
+
+    with (
+        _patch_kodi_success(),
+        patch(
+            "custom_components.kodi.config_flow.get_kodi_connection",
+            side_effect=get_kodi_connection,
+        ) as mock_get_connection,
+        patch(
+            "custom_components.kodi.async_setup_entry", return_value=True
+        ) as mock_setup_entry,
+    ):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], user_input
+        )
+        await hass.async_block_till_done()
+
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "reconfigure_successful"
+    assert entry.data == {**RECONFIGURE_ENTRY_DATA, **user_input}
+    # The entry is set up again
+    mock_setup_entry.assert_any_call(hass, entry)
+    assert entry.unique_id == UUID
+    host, port = user_input[CONF_HOST], user_input[CONF_PORT]
+    assert mock_get_connection.call_args_list == [
+        call(host, port, None, "new_user", "new_password", True, session=ANY),
+        call(host, port, 9091, "new_user", "new_password", True, session=ANY),
+    ]
+
+
+@pytest.mark.parametrize(
+    "empty_fields",
+    [
+        pytest.param({}, id="left_out"),
+        pytest.param({CONF_WS_PORT: 0}, id="port_zero"),
+        pytest.param(
+            {CONF_WS_PORT: 0, CONF_USERNAME: "", CONF_PASSWORD: ""},
+            id="empty_strings",
+        ),
+    ],
+)
+async def test_reconfigure_http_only(
+    hass: HomeAssistant, empty_fields: dict[str, Any]
+) -> None:
+    """Test reconfigure without WebSocket port and credentials."""
+    entry = MockConfigEntry(domain=DOMAIN, data=RECONFIGURE_ENTRY_DATA, unique_id=UUID)
+    entry.add_to_hass(hass)
+
+    result = await entry.start_reconfigure_flow(hass)
+    with (
+        _patch_kodi_success(),
+        patch(
+            "custom_components.kodi.config_flow.get_kodi_connection",
+            side_effect=get_kodi_connection,
+        ) as mock_get_connection,
+    ):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"],
+            {CONF_HOST: "1.1.1.1", CONF_PORT: 8080, CONF_SSL: False, **empty_fields},
+        )
+        await hass.async_block_till_done()
+
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "reconfigure_successful"
+    assert entry.data == {
+        **RECONFIGURE_ENTRY_DATA,
+        CONF_WS_PORT: None,
+        CONF_USERNAME: None,
+        CONF_PASSWORD: None,
+    }
+    mock_get_connection.assert_called_once_with(
+        "1.1.1.1", 8080, None, None, None, False, session=ANY
+    )
+
+
+@contextmanager
+def _patch_ping_error(error: type[Exception]) -> Generator[None]:
+    """Let the HTTP check fail with the given error."""
+    with (
+        patch(
+            "custom_components.kodi.config_flow.Kodi.ping",
+            side_effect=error,
+        ),
+        patch(
+            "custom_components.kodi.config_flow.get_kodi_connection",
+            new=get_kodi_connection,
+        ),
+    ):
+        yield
+
+
+@pytest.mark.parametrize(
+    ("patch_error", "error"),
+    [
+        pytest.param(
+            lambda: _patch_ping_error(InvalidAuthError),
+            "invalid_auth",
+            id="invalid_auth",
+        ),
+        pytest.param(
+            lambda: _patch_ping_error(CannotConnectError),
+            "cannot_connect",
+            id="cannot_connect",
+        ),
+        pytest.param(
+            _patch_ws_unreachable, "ws_cannot_connect", id="ws_cannot_connect"
+        ),
+        pytest.param(lambda: _patch_ping_error(Exception), "unknown", id="unknown"),
+    ],
+)
+async def test_reconfigure_errors(
+    hass: HomeAssistant,
+    patch_error: Callable[[], AbstractContextManager[None]],
+    error: str,
+) -> None:
+    """Test reconfigure shows errors on its form and can recover."""
+    entry = MockConfigEntry(domain=DOMAIN, data=RECONFIGURE_ENTRY_DATA, unique_id=UUID)
+    entry.add_to_hass(hass)
+
+    result = await entry.start_reconfigure_flow(hass)
+    with patch_error():
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], RECONFIGURE_INPUT
+        )
+
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "reconfigure"
+    assert result["errors"] == {"base": error}
+    assert entry.data == RECONFIGURE_ENTRY_DATA
+    # The form keeps what was entered
+    assert _form_values(result) == RECONFIGURE_INPUT
+
+    with _patch_kodi_success():
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], RECONFIGURE_INPUT
+        )
+        await hass.async_block_till_done()
+
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "reconfigure_successful"
+    assert entry.data == {**RECONFIGURE_ENTRY_DATA, **RECONFIGURE_INPUT}
+
+
+@pytest.mark.parametrize(
+    ("unique_id", "disabled_by"),
+    [
+        pytest.param(None, None, id="added_by_hand"),
+        pytest.param(UUID, None, id="discovered"),
+        pytest.param(UUID, config_entries.ConfigEntryDisabler.USER, id="disabled"),
+    ],
+)
+async def test_reconfigure_already_configured(
+    hass: HomeAssistant,
+    unique_id: str | None,
+    disabled_by: config_entries.ConfigEntryDisabler | None,
+) -> None:
+    """Test reconfigure aborts for the address of another entry without connecting."""
+    _entry_at_address(
+        host="2.2.2.2", port=8081, unique_id=unique_id, disabled_by=disabled_by
+    ).add_to_hass(hass)
+    entry = MockConfigEntry(domain=DOMAIN, data=RECONFIGURE_ENTRY_DATA)
+    entry.add_to_hass(hass)
+
+    result = await entry.start_reconfigure_flow(hass)
+    with patch(
+        "custom_components.kodi.config_flow.get_kodi_connection"
+    ) as mock_get_connection:
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], RECONFIGURE_INPUT
+        )
+
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "already_configured"
+    assert entry.data == RECONFIGURE_ENTRY_DATA
+    mock_get_connection.assert_not_called()
+
+
+async def test_reconfigure_address_configured_meanwhile(hass: HomeAssistant) -> None:
+    """Test reconfigure aborts when another entry gets the address during the check."""
+    entry = MockConfigEntry(domain=DOMAIN, data=RECONFIGURE_ENTRY_DATA)
+    entry.add_to_hass(hass)
+    result = await entry.start_reconfigure_flow(hass)
+
+    async def ping() -> bool:
+        _entry_at_address(host="2.2.2.2", port=8081).add_to_hass(hass)
+        return True
+
+    with (
+        patch("custom_components.kodi.config_flow.Kodi.ping", side_effect=ping),
+        patch(
+            "custom_components.kodi.config_flow.get_kodi_connection",
+            new=get_kodi_connection,
+        ),
+    ):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], RECONFIGURE_INPUT
+        )
+
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "already_configured"
+    assert entry.data == RECONFIGURE_ENTRY_DATA
 
 
 def _ws_probe_factory(probe: MagicMock) -> Callable[..., Any]:

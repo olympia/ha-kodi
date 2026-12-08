@@ -10,7 +10,8 @@
     "error": {
       "cannot_connect": "[%key:common::config_flow::error::cannot_connect%]",
       "invalid_auth": "[%key:common::config_flow::error::invalid_auth%]",
-      "unknown": "[%key:common::config_flow::error::unknown%]"
+      "unknown": "[%key:common::config_flow::error::unknown%]",
+      "ws_cannot_connect": "Failed to connect to the WebSocket port of Kodi. Check the port and the settings under **Settings** > **Services** > **Control** in Kodi, or leave the port empty to connect over HTTP only."
     },
     "flow_title": "{name}",
     "step": {
@@ -40,6 +41,25 @@
         },
         "description": "The credentials for Kodi at {host} are no longer valid. Enter the username and password of the Kodi web server, as set under **Settings** > **Services** > **Control** in Kodi.",
         "title": "[%key:common::config_flow::title::reauth%]"
+      },
+      "reconfigure": {
+        "data": {
+          "host": "[%key:common::config_flow::data::host%]",
+          "password": "[%key:common::config_flow::data::password%]",
+          "port": "[%key:common::config_flow::data::port%]",
+          "ssl": "[%key:common::config_flow::data::ssl%]",
+          "username": "[%key:common::config_flow::data::username%]",
+          "ws_port": "WebSocket port"
+        },
+        "data_description": {
+          "host": "[%key:component::kodi::config::step::user::data_description::host%]",
+          "password": "[%key:component::kodi::config::step::credentials::data_description::password%]",
+          "port": "[%key:component::kodi::config::step::user::data_description::port%]",
+          "ssl": "[%key:component::kodi::config::step::user::data_description::ssl%]",
+          "username": "[%key:component::kodi::config::step::credentials::data_description::username%]",
+          "ws_port": "[%key:component::kodi::config::step::ws_port::data_description::ws_port%]"
+        },
+        "description": "Change the connection details of the Kodi web server, as set under **Settings** > **Services** > **Control** in Kodi. Leave the WebSocket port empty to connect over HTTP only."
       },
       "user": {
         "data": {
