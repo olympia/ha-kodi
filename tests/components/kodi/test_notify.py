@@ -6,7 +6,7 @@ from typing import Any
 from unittest.mock import AsyncMock, patch
 
 from aiohttp import hdrs, web
-import jsonrpc_async
+from pykodi import ProtocolError, TransportError
 import pytest
 from pytest_aiohttp import AiohttpRawServer
 
@@ -14,6 +14,7 @@ from custom_components.kodi.const import DOMAIN
 from homeassistant.components.notify import DOMAIN as NOTIFY_DOMAIN
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.setup import async_setup_component
 
 from .util import login_page_error
@@ -28,23 +29,23 @@ NOTIFY_CONFIG = {
 }
 
 
-async def setup_notify(hass: HomeAssistant, server: AsyncMock) -> None:
-    """Set up the Kodi notify platform with a mocked server."""
-    with patch("jsonrpc_async.Server", return_value=server):
+async def setup_notify(hass: HomeAssistant, kodi: AsyncMock) -> None:
+    """Set up the Kodi notify platform with a mocked Kodi."""
+    with patch("custom_components.kodi.notify.Kodi", return_value=kodi):
         assert await async_setup_component(hass, NOTIFY_DOMAIN, NOTIFY_CONFIG)
         await hass.async_block_till_done()
 
 
 async def test_send_message(hass: HomeAssistant) -> None:
     """Test sending a notification to Kodi."""
-    server = AsyncMock()
-    await setup_notify(hass, server)
+    kodi = AsyncMock()
+    await setup_notify(hass, kodi)
 
     await hass.services.async_call(
         NOTIFY_DOMAIN, "kodi", {"message": "Hello", "title": "Test"}, blocking=True
     )
 
-    server.GUI.ShowNotification.assert_called_once_with("Test", "Hello", "info", 10000)
+    kodi.send_notification.assert_awaited_once_with("Test", "Hello", "info", 10000)
 
 
 @pytest.mark.usefixtures("socket_enabled")
@@ -127,8 +128,8 @@ async def test_send_message_with_displaytime(
     hass: HomeAssistant, displaytime: Any, sent: int
 ) -> None:
     """Test the display time goes to Kodi as a whole number of milliseconds."""
-    server = AsyncMock()
-    await setup_notify(hass, server)
+    kodi = AsyncMock()
+    await setup_notify(hass, kodi)
 
     await hass.services.async_call(
         NOTIFY_DOMAIN,
@@ -137,10 +138,10 @@ async def test_send_message_with_displaytime(
         blocking=True,
     )
 
-    server.GUI.ShowNotification.assert_called_once_with(
+    kodi.send_notification.assert_awaited_once_with(
         "Home Assistant", "Hello", "warning", sent
     )
-    assert type(server.GUI.ShowNotification.call_args.args[3]) is int
+    assert type(kodi.send_notification.call_args.args[3]) is int
 
 
 @pytest.mark.parametrize(
@@ -159,8 +160,8 @@ async def test_send_message_with_invalid_displaytime(
     hass: HomeAssistant, displaytime: Any
 ) -> None:
     """Test a display time Kodi would reject is refused before sending."""
-    server = AsyncMock()
-    await setup_notify(hass, server)
+    kodi = AsyncMock()
+    await setup_notify(hass, kodi)
 
     with pytest.raises(ServiceValidationError) as err:
         await hass.services.async_call(
@@ -173,7 +174,7 @@ async def test_send_message_with_invalid_displaytime(
     assert err.value.translation_domain == DOMAIN
     assert err.value.translation_key == "invalid_displaytime"
     assert err.value.translation_placeholders == {"displaytime": str(displaytime)}
-    server.GUI.ShowNotification.assert_not_called()
+    kodi.send_notification.assert_not_called()
 
 
 async def test_send_message_transport_error(
@@ -181,11 +182,9 @@ async def test_send_message_transport_error(
 ) -> None:
     """Test an unreachable Kodi raises an error and logs its reason."""
     caplog.set_level(logging.DEBUG)
-    server = AsyncMock()
-    server.GUI.ShowNotification.side_effect = jsonrpc_async.TransportError(
-        "Unable to connect"
-    )
-    await setup_notify(hass, server)
+    kodi = AsyncMock()
+    kodi.send_notification.side_effect = TransportError("Unable to connect")
+    await setup_notify(hass, kodi)
 
     with pytest.raises(HomeAssistantError) as err:
         await hass.services.async_call(
@@ -214,11 +213,9 @@ async def test_send_message_rejected(
     hass: HomeAssistant, caplog: pytest.LogCaptureFixture
 ) -> None:
     """Test an error reply of Kodi raises an error and logs its reason."""
-    server = AsyncMock()
-    server.GUI.ShowNotification.side_effect = jsonrpc_async.ProtocolError(
-        -32602, "Invalid params.", {}
-    )
-    await setup_notify(hass, server)
+    kodi = AsyncMock()
+    kodi.send_notification.side_effect = ProtocolError(-32602, "Invalid params.", {})
+    await setup_notify(hass, kodi)
 
     with pytest.raises(HomeAssistantError) as err:
         await hass.services.async_call(
@@ -248,9 +245,9 @@ async def test_background_notify_error_keeps_the_credentials_out_of_the_log(
 ) -> None:
     """Test the logged error of a notification sent in the background leaves out the login."""
     caplog.set_level(logging.DEBUG)
-    server = AsyncMock()
-    server.GUI.ShowNotification.side_effect = login_page_error()
-    await setup_notify(hass, server)
+    kodi = AsyncMock()
+    kodi.send_notification.side_effect = login_page_error()
+    await setup_notify(hass, kodi)
 
     await hass.services.async_call(NOTIFY_DOMAIN, "kodi", {"message": "Hello"})
     await hass.async_block_till_done()
@@ -282,11 +279,22 @@ async def test_host_with_a_scheme(
     """Test a host given with http:// is used without it and logs a warning."""
     config = {NOTIFY_DOMAIN: {**NOTIFY_CONFIG[NOTIFY_DOMAIN], "host": "http://1.1.1.1"}}
 
-    with patch("jsonrpc_async.Server", return_value=AsyncMock()) as server:
+    with patch(
+        "custom_components.kodi.notify.get_kodi_connection"
+    ) as mock_get_connection:
         assert await async_setup_component(hass, NOTIFY_DOMAIN, config)
         await hass.async_block_till_done()
 
-    assert server.call_args.args[0] == "http://1.1.1.1:8080/jsonrpc"
+    mock_get_connection.assert_called_once_with(
+        "1.1.1.1",
+        8080,
+        None,
+        None,
+        None,
+        False,
+        timeout=5,
+        session=async_get_clientsession(hass),
+    )
     assert [
         (record.levelno, record.getMessage())
         for record in caplog.records
@@ -298,3 +306,33 @@ async def test_host_with_a_scheme(
             "definitions here: https://www.home-assistant.io/integrations/kodi/",
         )
     ]
+
+
+async def test_connection_settings(hass: HomeAssistant) -> None:
+    """Test the notify platform connects with the settings of its configuration."""
+    config = {
+        "host": "fd00::1",
+        "proxy_ssl": True,
+        "username": "kodi",
+        "password": "pass",
+    }
+    with patch(
+        "custom_components.kodi.notify.get_kodi_connection"
+    ) as mock_get_connection:
+        assert await async_setup_component(
+            hass,
+            NOTIFY_DOMAIN,
+            {NOTIFY_DOMAIN: NOTIFY_CONFIG[NOTIFY_DOMAIN] | config},
+        )
+        await hass.async_block_till_done()
+
+    mock_get_connection.assert_called_once_with(
+        "fd00::1",
+        8080,
+        None,
+        "kodi",
+        "pass",
+        True,
+        timeout=5,
+        session=async_get_clientsession(hass),
+    )

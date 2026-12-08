@@ -3,9 +3,8 @@
 import logging
 from typing import Any, override
 
-import aiohttp
-import jsonrpc_async
 import probatio
+from pykodi import Kodi, ProtocolError, TransportError, get_kodi_connection
 
 from homeassistant.components.notify import (
     ATTR_DATA,
@@ -80,7 +79,7 @@ async def async_get_service(
 
     host: str = config[CONF_HOST]
     port: int = config[CONF_PORT]
-    encryption = config.get(CONF_PROXY_SSL)
+    encryption: bool = config[CONF_PROXY_SSL]
 
     if host.startswith(("http://", "https://")):
         host = host[host.index("://") + 3 :]
@@ -90,30 +89,25 @@ async def async_get_service(
             "https://www.home-assistant.io/integrations/kodi/"
         )
 
-    http_protocol = "https" if encryption else "http"
-    url = f"{http_protocol}://{host}:{port}/jsonrpc"
-
-    if username is not None and password is not None:
-        auth = aiohttp.BasicAuth(username, password, encoding="utf-8")
-    else:
-        auth = None
-
-    return KodiNotificationService(hass, url, auth)
+    connection = get_kodi_connection(
+        host,
+        port,
+        None,
+        username,
+        password,
+        encryption,
+        timeout=DEFAULT_TIMEOUT,
+        session=async_get_clientsession(hass),
+    )
+    return KodiNotificationService(Kodi(connection))
 
 
 class KodiNotificationService(BaseNotificationService):
     """Implement the notification service for Kodi."""
 
-    def __init__(self, hass, url, auth=None):
+    def __init__(self, kodi: Kodi) -> None:
         """Initialize the service."""
-        self._url = url
-
-        kwargs = {"timeout": DEFAULT_TIMEOUT, "session": async_get_clientsession(hass)}
-
-        if auth is not None:
-            kwargs["auth"] = auth
-
-        self._server = jsonrpc_async.Server(self._url, **kwargs)
+        self._kodi = kodi
 
     @override
     async def async_send_message(self, message: str = "", **kwargs: Any) -> None:
@@ -126,8 +120,8 @@ class KodiNotificationService(BaseNotificationService):
         # A TransportError prints its arguments, and they can hold the request
         # with its login, so the errors are not chained
         try:
-            await self._server.GUI.ShowNotification(title, message, icon, displaytime)
-        except jsonrpc_async.TransportError as err:
+            await self._kodi.send_notification(title, message, icon, displaytime)
+        except TransportError as err:
             _LOGGER.debug(
                 "Sending the notification to Kodi failed: %s", _error_text(err)
             )
@@ -135,7 +129,7 @@ class KodiNotificationService(BaseNotificationService):
                 translation_domain=DOMAIN,
                 translation_key="notify_failed",
             ) from None
-        except jsonrpc_async.ProtocolError as err:
+        except ProtocolError as err:
             _LOGGER.debug("Kodi rejected the notification: %s", _error_text(err))
             raise HomeAssistantError(
                 translation_domain=DOMAIN,
