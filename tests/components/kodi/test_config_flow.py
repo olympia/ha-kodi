@@ -1417,12 +1417,15 @@ async def test_reconfigure_address_configured_meanwhile(hass: HomeAssistant) -> 
     entry.add_to_hass(hass)
     result = await entry.start_reconfigure_flow(hass)
 
-    async def ping() -> bool:
+    # The last check, so only the check right before the save sees the entry
+    async def connect_websocket() -> None:
         _entry_at_address(host="2.2.2.2", port=8081).add_to_hass(hass)
-        return True
 
     with (
-        patch("custom_components.kodi.config_flow.Kodi.ping", side_effect=ping),
+        patch("custom_components.kodi.config_flow.Kodi.ping", return_value=True),
+        patch.object(
+            MockWSConnection, "connect", AsyncMock(side_effect=connect_websocket)
+        ),
         patch(
             "custom_components.kodi.config_flow.get_kodi_connection",
             new=get_kodi_connection,
