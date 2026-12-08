@@ -2,7 +2,7 @@
 
 from typing import Any
 
-from jsonrpc_base.jsonrpc import ProtocolError, TransportError
+from pykodi import ProtocolError, TransportError
 
 from homeassistant.const import CONF_PORT, CONF_SSL
 from homeassistant.core import HomeAssistant

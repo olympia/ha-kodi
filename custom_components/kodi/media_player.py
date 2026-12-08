@@ -8,7 +8,7 @@ import math
 import re
 from typing import Any, Concatenate, override
 
-from jsonrpc_base.jsonrpc import ProtocolError, TransportError
+from pykodi import ProtocolError, TransportError
 
 from homeassistant.components import media_source
 from homeassistant.components.media_player import (

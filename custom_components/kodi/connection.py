@@ -8,8 +8,13 @@ import logging
 from typing import Any
 
 from aiohttp import ClientError
-from jsonrpc_base.jsonrpc import ProtocolError, TransportError
-from pykodi import CannotConnectError, InvalidAuthError, Kodi
+from pykodi import (
+    CannotConnectError,
+    InvalidAuthError,
+    Kodi,
+    ProtocolError,
+    TransportError,
+)
 from pykodi.kodi import KodiHTTPConnection, KodiWSConnection
 
 from homeassistant.config_entries import ConfigEntry, ConfigEntryState

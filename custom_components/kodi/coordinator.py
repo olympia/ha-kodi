@@ -6,7 +6,7 @@ from datetime import timedelta
 import logging
 from typing import Any, override
 
-from jsonrpc_base.jsonrpc import ProtocolError, TransportError
+from pykodi import ProtocolError, TransportError
 
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.debounce import Debouncer
