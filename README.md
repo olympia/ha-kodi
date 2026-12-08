@@ -17,6 +17,7 @@ It is the Kodi integration of the Home Assistant Core dev branch with:
 - the setup refuses a Kodi that is already set up at the same host and port, and discovery leaves a Kodi alone that was added by hand at the address it announces
 - a description for every field of the setup, with the current names of the Kodi settings
 - a reconfigure step that changes the host, port, SSL, WebSocket port, username and password of a Kodi
+- the Kodi device shows the version of Kodi also without WebSocket, the way Kodi shows it, like `21.3` or `22.0-RC2`, and links to the web interface of Kodi
 - `kodi.add_to_playlist` raises an error for input it can not use, like a name that matches nothing in the music library, where it used to add the first item of the library
 - playing a TV show or a season with `media_player.play_media` and from the media browser: the episodes go to the video playlist of Kodi, sorted by season and episode, and that playlist plays. A TV show plays without its specials (season 0), a season 0 plays them. A season can be given as it is browsed, like `5/2`, or with its Kodi season ID.
 - a search of the Kodi library for the `media_player.search_media` action and for the search and play sentences of Assist: movies, episodes, albums, artists, songs and TV shows whose title or name contains the text, at most 20 of each kind and in this order. Assist plays the first one.
