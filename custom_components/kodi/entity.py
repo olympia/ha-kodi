@@ -1,12 +1,33 @@
 """The base entity of the Kodi sensors."""
 
-from homeassistant.const import CONF_NAME
+from homeassistant.const import CONF_HOST, CONF_NAME, CONF_PORT, CONF_SSL
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity import EntityDescription
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
+from .connection import KodiConfigEntry
 from .const import DOMAIN
 from .coordinator import KodiStreamCoordinator
+
+
+def kodi_device_info(entry: KodiConfigEntry) -> DeviceInfo:
+    """Return the Kodi device of the config entry."""
+    host = entry.data[CONF_HOST]
+    url = None
+    # Browsers do not take the zone ID of a link-local IPv6 address in a URL
+    if "%" not in host:
+        # Like PyKodi, a bare IPv6 address needs brackets in a URL
+        if ":" in host and not host.startswith("["):
+            host = f"[{host}]"
+        scheme = "https" if entry.data[CONF_SSL] else "http"
+        url = f"{scheme}://{host}:{entry.data[CONF_PORT]}"
+    return DeviceInfo(
+        identifiers={(DOMAIN, entry.unique_id or entry.entry_id)},
+        manufacturer="Kodi",
+        name=entry.data[CONF_NAME] or entry.title,
+        # None removes a link stored for an earlier host
+        configuration_url=url,
+    )
 
 
 class KodiCoordinatorEntity(CoordinatorEntity[KodiStreamCoordinator]):
@@ -21,11 +42,6 @@ class KodiCoordinatorEntity(CoordinatorEntity[KodiStreamCoordinator]):
         super().__init__(coordinator)
         self.entity_description = description
         entry = coordinator.config_entry
-        # The same device as the media player
         uid = entry.unique_id or entry.entry_id
         self._attr_unique_id = f"{uid}_{description.key}"
-        self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, uid)},
-            manufacturer="Kodi",
-            name=entry.data[CONF_NAME] or entry.title,
-        )
+        self._attr_device_info = kodi_device_info(entry)

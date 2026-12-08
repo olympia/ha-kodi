@@ -427,7 +427,8 @@ async def test_http_connection_has_no_watchdog(
 ) -> None:
     """Test an entry without websocket only polls Kodi."""
     await setup_integration(hass, mock_config_entry)
-    mock_kodi.get_application_properties.assert_not_awaited()
+    # The first poll reads the version
+    mock_kodi.get_application_properties.assert_awaited_once_with(["version"])
 
     freezer.tick(WATCHDOG_INTERVAL)
     async_fire_time_changed(hass)
@@ -435,6 +436,7 @@ async def test_http_connection_has_no_watchdog(
 
     mock_connection.subscribe.assert_not_called()
     mock_kodi.ping.assert_not_awaited()
+    mock_kodi.get_application_properties.assert_awaited_once()
 
 
 async def advance_time(

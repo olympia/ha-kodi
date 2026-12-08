@@ -40,9 +40,7 @@ rules:
   test-coverage: done
 
   # Gold
-  devices:
-    status: todo
-    comment: The software version is only set when the WebSocket connects.
+  devices: done
   diagnostics: done
   discovery-update-info:
     status: todo

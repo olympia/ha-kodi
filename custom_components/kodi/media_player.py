@@ -28,7 +28,6 @@ from homeassistant.const import ATTR_ENTITY_ID, CONF_DEVICE_ID, CONF_NAME, CONF_
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import device_registry as dr
-from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.network import is_internal_request
 from homeassistant.helpers.trigger import PluggableAction
@@ -46,6 +45,7 @@ from .browse_media import (
 from .connection import KodiConfigEntry, _error_text
 from .const import DOMAIN, EVENT_TURN_OFF, EVENT_TURN_ON
 from .device_trigger import async_get_turn_on_trigger
+from .entity import kodi_device_info
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -213,11 +213,7 @@ class KodiEntity(MediaPlayerEntity):
         # Set by a notification, so a refresh that runs reads Kodi once more
         self._refresh_requested = False
 
-        self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, uid)},
-            manufacturer="Kodi",
-            name=name,
-        )
+        self._attr_device_info = kodi_device_info(manager.entry)
 
     @property
     def device_name(self) -> str:
@@ -383,6 +379,11 @@ class KodiEntity(MediaPlayerEntity):
 
     async def _async_update_state(self) -> None:
         try:
+            if not self._connection.can_subscribe and (
+                self._poll_failed or self._manager.version is None
+            ):
+                await self._manager.async_read_version()
+                self._async_update_device()
             await self._async_refresh()
         except (TransportError, ProtocolError) as error:
             if not self._connection.can_subscribe:

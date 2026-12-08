@@ -57,6 +57,7 @@ from homeassistant.const import (
     ATTR_ENTITY_PICTURE,
     CONF_HOST,
     CONF_NAME,
+    CONF_SSL,
     EVENT_HOMEASSISTANT_STARTED,
     EVENT_HOMEASSISTANT_STOP,
     EVENT_STATE_CHANGED,
@@ -113,6 +114,17 @@ async def advance_time(
     freezer.tick(interval)
     async_fire_time_changed(hass)
     await hass.async_block_till_done()
+
+
+def set_version(mock_kodi: MagicMock, version: dict[str, Any]) -> None:
+    """Make Kodi report the given version."""
+    get_properties = mock_kodi.get_application_properties.side_effect
+
+    def get_application_properties(properties: list[str]) -> dict[str, Any]:
+        reply = get_properties(properties)
+        return reply | {key: version for key in properties if key == "version"}
+
+    mock_kodi.get_application_properties.side_effect = get_application_properties
 
 
 async def start_home_assistant(hass: HomeAssistant) -> None:
@@ -205,6 +217,192 @@ async def test_device_name_after_reload(
     assert device.name == expected_name
     (entity,) = er.async_entries_for_config_entry(entity_registry, entry.entry_id)
     assert hass.states.get(entity.entity_id).name == expected_name
+
+
+@pytest.mark.usefixtures("mock_connection", "mock_kodi")
+@pytest.mark.parametrize(
+    ("host", "ssl", "expected_url"),
+    [
+        pytest.param("1.1.1.1", False, "http://1.1.1.1:8080", id="http"),
+        pytest.param("kodi.local", True, "https://kodi.local:8080", id="https"),
+        pytest.param("fd00::1", False, "http://[fd00::1]:8080", id="ipv6"),
+        pytest.param("[fd00::1]", False, "http://[fd00::1]:8080", id="ipv6_bracketed"),
+        pytest.param("fe80::1%eth0", False, None, id="ipv6_zone"),
+    ],
+)
+async def test_device_configuration_url(
+    hass: HomeAssistant,
+    device_registry: dr.DeviceRegistry,
+    mock_config_entry: MockConfigEntry,
+    host: str,
+    ssl: bool,
+    expected_url: str | None,
+) -> None:
+    """Test the device links to the web interface of Kodi, if a browser can open it."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="name",
+        unique_id=mock_config_entry.unique_id,
+        data={**mock_config_entry.data, CONF_HOST: host, CONF_SSL: ssl},
+    )
+    await setup_integration(hass, entry)
+
+    (device,) = dr.async_entries_for_config_entry(device_registry, entry.entry_id)
+    assert device.configuration_url == expected_url
+
+
+@pytest.mark.usefixtures("mock_connection", "mock_kodi")
+async def test_device_configuration_url_removed(
+    hass: HomeAssistant,
+    device_registry: dr.DeviceRegistry,
+    mock_config_entry: MockConfigEntry,
+) -> None:
+    """Test a host a browser cannot open removes the link of the earlier host."""
+    await setup_integration(hass, mock_config_entry)
+
+    hass.config_entries.async_update_entry(
+        mock_config_entry,
+        data={**mock_config_entry.data, CONF_HOST: "fe80::1%eth0"},
+    )
+    await hass.config_entries.async_reload(mock_config_entry.entry_id)
+    await hass.async_block_till_done()
+
+    (device,) = dr.async_entries_for_config_entry(
+        device_registry, mock_config_entry.entry_id
+    )
+    assert device.configuration_url is None
+
+
+@pytest.mark.usefixtures("mock_connection")
+@pytest.mark.parametrize(
+    "can_subscribe",
+    [pytest.param(True, id="websocket"), pytest.param(False, id="http")],
+)
+@pytest.mark.parametrize(
+    ("version", "expected_version"),
+    [
+        pytest.param({"major": 21, "minor": 3, "tag": "stable"}, "21.3", id="stable"),
+        pytest.param(
+            {"major": 23, "minor": 0, "tag": "alpha", "tagversion": "1"},
+            "23.0-ALPHA1",
+            id="alpha",
+        ),
+        pytest.param(
+            {"major": 22, "minor": 0, "tag": "beta", "tagversion": "2"},
+            "22.0-BETA2",
+            id="beta",
+        ),
+        pytest.param(
+            {"major": 22, "minor": 0, "tag": "releasecandidate", "tagversion": "2"},
+            "22.0-RC2",
+            id="release_candidate",
+        ),
+        pytest.param(
+            {"major": 23, "minor": 0, "tag": "alpha"}, "23.0-ALPHA", id="no_tagversion"
+        ),
+        pytest.param(
+            {"major": 23, "minor": 0, "tag": "prealpha"}, "23.0-PREALPHA", id="prealpha"
+        ),
+    ],
+)
+async def test_device_version(
+    hass: HomeAssistant,
+    device_registry: dr.DeviceRegistry,
+    mock_config_entry: MockConfigEntry,
+    mock_kodi: MagicMock,
+    version: dict[str, Any],
+    expected_version: str,
+) -> None:
+    """Test the device shows the version of Kodi with its suffix."""
+    set_version(mock_kodi, version)
+
+    await setup_integration(hass, mock_config_entry)
+
+    (device,) = dr.async_entries_for_config_entry(
+        device_registry, mock_config_entry.entry_id
+    )
+    assert device.sw_version == expected_version
+
+
+@pytest.mark.usefixtures("mock_connection")
+async def test_http_version_after_outage(
+    hass: HomeAssistant,
+    device_registry: dr.DeviceRegistry,
+    mock_config_entry: MockConfigEntry,
+    mock_kodi: MagicMock,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Test the poll reads the version once, and again after an outage."""
+    await setup_integration(hass, mock_config_entry)
+    await advance_time(hass, freezer, SCAN_INTERVAL)
+    mock_kodi.get_application_properties.assert_awaited_once_with(["version"])
+
+    mock_kodi.get_players.side_effect = TransportError("Connection lost")
+    await advance_time(hass, freezer, SCAN_INTERVAL)
+    assert hass.states.get(ENTITY_ID).state == STATE_UNAVAILABLE
+    # Kodi was updated while it could not be reached, and the first poll
+    # after it reads the version but fails later
+    set_version(mock_kodi, {"major": 22, "minor": 0, "tag": "stable"})
+    await advance_time(hass, freezer, SCAN_INTERVAL)
+    assert hass.states.get(ENTITY_ID).state == STATE_UNAVAILABLE
+    (device,) = dr.async_entries_for_config_entry(
+        device_registry, mock_config_entry.entry_id
+    )
+    assert device.sw_version == "22.0"
+
+    set_version(mock_kodi, {"major": 22, "minor": 1, "tag": "stable"})
+    mock_kodi.get_players.side_effect = None
+    await advance_time(hass, freezer, SCAN_INTERVAL)
+
+    assert hass.states.get(ENTITY_ID).state == MediaPlayerState.IDLE
+    device = device_registry.async_get(device.id)
+    assert device.sw_version == "22.1"
+    assert mock_kodi.get_application_properties.await_count == 3
+
+
+@pytest.mark.usefixtures("mock_connection")
+async def test_http_version_after_reload(
+    hass: HomeAssistant,
+    device_registry: dr.DeviceRegistry,
+    mock_config_entry: MockConfigEntry,
+    mock_kodi: MagicMock,
+) -> None:
+    """Test the first poll after a reload reads the version again."""
+    await setup_integration(hass, mock_config_entry)
+    set_version(mock_kodi, {"major": 22, "minor": 0, "tag": "stable"})
+
+    await hass.config_entries.async_reload(mock_config_entry.entry_id)
+    await hass.async_block_till_done()
+
+    (device,) = dr.async_entries_for_config_entry(
+        device_registry, mock_config_entry.entry_id
+    )
+    assert device.sw_version == "22.0"
+
+
+@pytest.mark.usefixtures("mock_connection")
+async def test_http_failed_version_request(
+    hass: HomeAssistant,
+    device_registry: dr.DeviceRegistry,
+    mock_config_entry: MockConfigEntry,
+    mock_kodi: MagicMock,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Test a failed version request fails the poll, and the next poll reads it."""
+    get_properties = mock_kodi.get_application_properties.side_effect
+    mock_kodi.get_application_properties.side_effect = TransportError("Connection lost")
+    await setup_integration(hass, mock_config_entry)
+    assert hass.states.get(ENTITY_ID).state == STATE_UNAVAILABLE
+    mock_kodi.get_players.assert_not_awaited()
+
+    mock_kodi.get_application_properties.side_effect = get_properties
+    await advance_time(hass, freezer, SCAN_INTERVAL)
+
+    assert hass.states.get(ENTITY_ID).state == MediaPlayerState.IDLE
+    (device,) = dr.async_entries_for_config_entry(
+        device_registry, mock_config_entry.entry_id
+    )
+    assert device.sw_version == "21.2"
 
 
 @pytest.mark.usefixtures("mock_connection")
@@ -1847,7 +2045,11 @@ async def test_watchdog_reconnect_refreshes_state_and_version(
     """Test a reconnect after a silently lost connection refreshes the entity."""
 
     async def get_application_properties(properties: list[str]) -> dict[str, Any]:
-        return {"version": {"major": 22, "minor": 0}, "volume": 50, "muted": False}
+        return {
+            "version": {"major": 22, "minor": 0, "tag": "stable"},
+            "volume": 50,
+            "muted": False,
+        }
 
     await setup_integration(hass, mock_config_entry)
     assert hass.states.get(ENTITY_ID).state == MediaPlayerState.IDLE
