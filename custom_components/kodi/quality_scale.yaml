@@ -37,9 +37,7 @@ rules:
   log-when-unavailable: done
   parallel-updates: done
   reauthentication-flow: done
-  test-coverage:
-    status: todo
-    comment: The tests cover browse_media.py, media_player.py and notify.py for less than 95 percent.
+  test-coverage: done
 
   # Gold
   devices:
