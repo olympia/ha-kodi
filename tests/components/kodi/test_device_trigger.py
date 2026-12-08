@@ -11,13 +11,16 @@ from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.setup import async_setup_component
 
-from . import init_integration
+from . import setup_integration
+from .util import UUID
 
 
 @pytest.fixture
-async def kodi_media_player(hass: HomeAssistant) -> str:
+async def kodi_media_player(
+    hass: HomeAssistant, mock_config_entry: MockConfigEntry
+) -> str:
     """Get a kodi media player."""
-    await init_integration(hass)
+    await setup_integration(hass, mock_config_entry)
     return f"{MP_DOMAIN}.name"
 
 
@@ -58,6 +61,11 @@ async def test_get_triggers(
         assert trigger in expected_triggers or trigger["domain"] == "media_player"
 
 
+@pytest.mark.parametrize(
+    "unique_id",
+    [pytest.param(UUID, id="unique_id"), pytest.param(None, id="no_unique_id")],
+)
+@pytest.mark.usefixtures("mock_kodi")
 async def test_if_fires_on_state_change(
     hass: HomeAssistant,
     entity_registry: er.EntityRegistry,
@@ -138,6 +146,11 @@ async def test_if_fires_on_state_change(
     assert service_calls[3].data["some"] == f"turn_off - {kodi_media_player} - 0"
 
 
+@pytest.mark.parametrize(
+    "unique_id",
+    [pytest.param(UUID, id="unique_id"), pytest.param(None, id="no_unique_id")],
+)
+@pytest.mark.usefixtures("mock_kodi")
 async def test_if_fires_on_state_change_legacy(
     hass: HomeAssistant,
     entity_registry: er.EntityRegistry,

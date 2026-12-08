@@ -32,8 +32,8 @@ from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.setup import async_setup_component
 
-from . import init_integration, setup_integration
-from .util import MockConnection
+from . import setup_integration
+from .util import UUID, MockConnection
 
 WATCHDOG_INTERVAL = timedelta(seconds=10)
 DEPRECATED_ATTRIBUTE_ISSUE = "deprecated_dynamic_range_attribute"
@@ -44,21 +44,28 @@ websocket = pytest.mark.parametrize(
 )
 
 
-async def test_unload_entry(hass: HomeAssistant) -> None:
+@pytest.mark.parametrize(
+    "unique_id",
+    [pytest.param(UUID, id="unique_id"), pytest.param(None, id="no_unique_id")],
+)
+@pytest.mark.usefixtures("mock_kodi")
+async def test_unload_entry(
+    hass: HomeAssistant, mock_config_entry: MockConfigEntry
+) -> None:
     """Test successful unload of entry."""
     with patch(
         "custom_components.kodi.media_player.async_setup_entry",
         return_value=None,
     ):
-        entry = await init_integration(hass)
+        await setup_integration(hass, mock_config_entry)
 
     assert len(hass.config_entries.async_entries(DOMAIN)) == 1
-    assert entry.state is ConfigEntryState.LOADED
+    assert mock_config_entry.state is ConfigEntryState.LOADED
 
-    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert await hass.config_entries.async_unload(mock_config_entry.entry_id)
     await hass.async_block_till_done()
 
-    assert entry.state is ConfigEntryState.NOT_LOADED
+    assert mock_config_entry.state is ConfigEntryState.NOT_LOADED
     assert not hass.data.get(DOMAIN)
 
 
