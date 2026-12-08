@@ -30,6 +30,7 @@ from homeassistant.const import (
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.setup import async_setup_component
+from homeassistant.util import dt as dt_util
 
 from . import (
     AUDIO_PLAYER,
@@ -109,6 +110,12 @@ async def advance_time(
     """Let the given time pass."""
     freezer.tick(interval)
     async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+
+
+async def pass_time(hass: HomeAssistant, interval: timedelta) -> None:
+    """Run the timers due within the interval and 0.5 s more, without moving the clock."""
+    async_fire_time_changed(hass, dt_util.utcnow() + interval)
     await hass.async_block_till_done()
 
 
@@ -542,14 +549,13 @@ async def test_reset_during_refresh(
     mock_config_entry: MockConfigEntry,
     mock_connection: MagicMock,
     mock_kodi: MagicMock,
-    freezer: FrozenDateTimeFactory,
     notification: Callable[[MagicMock], Awaitable[None]],
     expected_state: str,
 ) -> None:
     """Test a refresh that started before a stop or quit does not bring back HDR."""
     await set_video(hass, mock_kodi, "hdr10")
     await setup_integration(hass, mock_config_entry)
-    await advance_time(hass, freezer, REQUEST_REFRESH_COOLDOWN)
+    await pass_time(hass, REQUEST_REFRESH_COOLDOWN)
     requested = asyncio.Event()
     replied = asyncio.Event()
 
@@ -577,7 +583,6 @@ async def test_stop_during_refresh_after_reconnect(
     mock_config_entry: MockConfigEntry,
     mock_connection: MagicMock,
     mock_kodi: MagicMock,
-    freezer: FrozenDateTimeFactory,
 ) -> None:
     """Test a stop during the refresh after a reconnect does not bring back HDR."""
     await set_video(hass, mock_kodi, "hdr10")
@@ -594,8 +599,7 @@ async def test_stop_during_refresh_after_reconnect(
 
     mock_kodi.get_stream_info.side_effect = pending_request
 
-    freezer.tick(WATCHDOG_INTERVAL)
-    async_fire_time_changed(hass)
+    async_fire_time_changed(hass, dt_util.utcnow() + WATCHDOG_INTERVAL)
     async with asyncio.timeout(5):
         await requested.wait()
         assert hass.states.get(ENTITY_ID).state == STATE_UNAVAILABLE
@@ -650,10 +654,9 @@ async def test_request_during_slow_refresh(
     mock_kodi.get_stream_info.side_effect = pending_request
     mock_kodi.get_stream_info.return_value = stream_info("hlg")
 
-    async with asyncio.timeout(5):
-        await av_start(mock_connection)
-        await requested.wait()
-        await request_refresh(hass, mock_connection)
+    await av_start(mock_connection)
+    assert requested.is_set()
+    await request_refresh(hass, mock_connection)
     # The cooldown ends while the first refresh still waits for Kodi
     freezer.tick(REQUEST_REFRESH_COOLDOWN * 2)
     async_fire_time_changed(hass)

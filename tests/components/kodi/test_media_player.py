@@ -1249,7 +1249,6 @@ async def test_websocket_reconnect_during_refresh(
     mock_config_entry: MockConfigEntry,
     mock_connection: MagicMock,
     mock_kodi: MagicMock,
-    freezer: FrozenDateTimeFactory,
 ) -> None:
     """Test a reconnect while a refresh on the new connection waits for Kodi."""
     await setup_integration(hass, mock_config_entry)
@@ -1260,8 +1259,7 @@ async def test_websocket_reconnect_during_refresh(
     )
     players_requested, players_released = hold_request(mock_kodi, "get_players")
 
-    freezer.tick(WATCHDOG_INTERVAL)
-    async_fire_time_changed(hass)
+    async_fire_time_changed(hass, dt_util.utcnow() + WATCHDOG_INTERVAL)
     async with asyncio.timeout(5):
         await version_requested.wait()
         # Kodi sends a notification on the new connection before the version
@@ -1420,7 +1418,6 @@ async def test_websocket_stop_during_refresh_after_reconnect(
     mock_config_entry: MockConfigEntry,
     mock_connection: MagicMock,
     mock_kodi: MagicMock,
-    freezer: FrozenDateTimeFactory,
 ) -> None:
     """Test a stop while the refresh after a reconnect waits for the players."""
     await setup_integration(hass, mock_config_entry)
@@ -1430,8 +1427,7 @@ async def test_websocket_stop_during_refresh_after_reconnect(
     await set_playing(hass, mock_kodi)
     requested, released = hold_request(mock_kodi, "get_players")
 
-    freezer.tick(WATCHDOG_INTERVAL)
-    async_fire_time_changed(hass)
+    async_fire_time_changed(hass, dt_util.utcnow() + WATCHDOG_INTERVAL)
     async with asyncio.timeout(5):
         await requested.wait()
         await stop_playback(mock_connection)
@@ -1447,7 +1443,6 @@ async def test_websocket_stop_before_version_after_reconnect(
     mock_config_entry: MockConfigEntry,
     mock_connection: MagicMock,
     mock_kodi: MagicMock,
-    freezer: FrozenDateTimeFactory,
 ) -> None:
     """Test a stop while the reconnect still waits for the version of Kodi."""
     await setup_integration(hass, mock_config_entry)
@@ -1458,8 +1453,7 @@ async def test_websocket_stop_before_version_after_reconnect(
     assert hass.states.get(ENTITY_ID).state == MediaPlayerState.OFF
     requested, released = hold_request(mock_kodi, "get_application_properties")
 
-    freezer.tick(WATCHDOG_INTERVAL)
-    async_fire_time_changed(hass)
+    async_fire_time_changed(hass, dt_util.utcnow() + WATCHDOG_INTERVAL)
     async with asyncio.timeout(5):
         await requested.wait()
         await stop_playback(mock_connection)
@@ -5166,12 +5160,16 @@ async def test_automation_removed_while_a_poll_is_pending(
     hass: HomeAssistant,
     mock_config_entry: MockConfigEntry,
     mock_kodi: MagicMock,
-    freezer: FrozenDateTimeFactory,
 ) -> None:
     """Test a poll that has not finished does not make Kodi available yet."""
     await set_playing(hass, mock_kodi)
     await setup_integration(hass, mock_config_entry)
-    await turn_off_by_failed_poll(hass, mock_kodi, freezer)
+    await attach_turn_on_automation(hass)
+    mock_kodi.get_players.side_effect = TransportError("Connection lost")
+    async_fire_time_changed(hass, dt_util.utcnow() + SCAN_INTERVAL)
+    await hass.async_block_till_done()
+    mock_kodi.get_players.side_effect = None
+    assert hass.states.get(ENTITY_ID).state == MediaPlayerState.OFF
     started = asyncio.Event()
     release = asyncio.Event()
 
@@ -5181,9 +5179,9 @@ async def test_automation_removed_while_a_poll_is_pending(
         raise TransportError("Connection lost")
 
     mock_kodi.get_application_properties.side_effect = pending
-    freezer.tick(SCAN_INTERVAL)
-    async_fire_time_changed(hass)
-    await started.wait()
+    async_fire_time_changed(hass, dt_util.utcnow() + SCAN_INTERVAL)
+    async with asyncio.timeout(5):
+        await started.wait()
 
     await hass.services.async_call(
         automation.DOMAIN,
@@ -5194,7 +5192,8 @@ async def test_automation_removed_while_a_poll_is_pending(
     assert hass.states.get(ENTITY_ID).state == STATE_UNAVAILABLE
 
     release.set()
-    await hass.async_block_till_done()
+    async with asyncio.timeout(5):
+        await hass.async_block_till_done(wait_background_tasks=True)
     assert hass.states.get(ENTITY_ID).state == STATE_UNAVAILABLE
 
 

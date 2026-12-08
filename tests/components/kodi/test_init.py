@@ -31,6 +31,7 @@ from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.setup import async_setup_component
+from homeassistant.util import dt as dt_util
 
 from . import setup_integration
 from .util import UUID, MockConnection
@@ -361,7 +362,6 @@ async def test_pending_reconnect_does_not_block(
     hass: HomeAssistant,
     mock_config_entry: MockConfigEntry,
     mock_connection: MagicMock,
-    freezer: FrozenDateTimeFactory,
 ) -> None:
     """Test a pending reconnect does not hold up waiting for Home Assistant."""
     await setup_integration(hass, mock_config_entry)
@@ -373,8 +373,7 @@ async def test_pending_reconnect_does_not_block(
 
     mock_connection.connected = False
     mock_connection.connect.side_effect = connect
-    freezer.tick(WATCHDOG_INTERVAL)
-    async_fire_time_changed(hass)
+    async_fire_time_changed(hass, dt_util.utcnow() + WATCHDOG_INTERVAL)
     async with asyncio.timeout(1):
         await connecting.wait()
         await hass.async_block_till_done()
@@ -669,10 +668,12 @@ async def test_check_finishing_during_unload_does_not_start_reauth(
     """Test a check that fails the login while the entry unloads starts nothing."""
     await setup_integration(hass, mock_config_entry)
     mock_kodi.get_players.side_effect = TransportError("HTTP 401")
+    pinging = asyncio.Event()
     release = asyncio.Event()
     finished = asyncio.Event()
 
     async def ping() -> bool:
+        pinging.set()
         try:
             await release.wait()
             raise InvalidAuthError
@@ -683,6 +684,7 @@ async def test_check_finishing_during_unload_does_not_start_reauth(
     freezer.tick(CREDENTIAL_CHECK_INTERVAL)
     async_fire_time_changed(hass)
     await hass.async_block_till_done()
+    assert pinging.is_set()
 
     unload_platforms = hass.config_entries.async_unload_platforms
 
