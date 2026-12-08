@@ -58,8 +58,8 @@ rules:
     comment: Each config entry has a single, fixed device.
   entity-category: done
   entity-device-class:
-    status: todo
-    comment: The media player sets no device class.
+    status: exempt
+    comment: Kodi is a media center that none of the media player device classes fit, and the sensors use the enum device class where one applies.
   entity-disabled-by-default: done
   entity-translations: done
   exception-translations: done
