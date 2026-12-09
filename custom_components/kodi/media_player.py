@@ -707,7 +707,8 @@ class KodiEntity(MediaPlayerEntity):
         # The schema of media_seek lets an infinite position through
         if not math.isfinite(position):
             raise _validation_error("invalid_seek_position", position=str(position))
-        await self._kodi.media_seek(position)
+        if not await self._kodi.media_seek(position):
+            raise _validation_error("no_active_player_seek", name=self.device_name)
 
     @cmd
     @override
@@ -796,9 +797,8 @@ class KodiEntity(MediaPlayerEntity):
     @override
     async def async_set_shuffle(self, shuffle: bool) -> None:
         """Set shuffle mode, for the first player."""
-        if self._no_active_players:
+        if not await self._kodi.set_shuffle(shuffle):
             raise _validation_error("no_active_player", name=self.device_name)
-        await self._kodi.set_shuffle(shuffle)
 
     @cmd
     async def async_call_method(self, method: str, **kwargs: Any) -> None:

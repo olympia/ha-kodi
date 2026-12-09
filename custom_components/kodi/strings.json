@@ -194,6 +194,9 @@
     "no_active_player": {
       "message": "Shuffle cannot be set while {name} is not playing anything."
     },
+    "no_active_player_seek": {
+      "message": "Cannot seek while {name} is not playing anything."
+    },
     "no_albums": {
       "message": "Artist {artist_name} has no albums in the Kodi music library."
     },

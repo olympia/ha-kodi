@@ -4005,15 +4005,17 @@ async def test_shuffle_without_a_player(
     name_by_user: str | None,
     name: str,
 ) -> None:
-    """Test shuffle while Kodi plays nothing names the device and leaves Kodi alone."""
-    set_idle(mock_kodi)
+    """Test shuffle while Kodi plays nothing names the device."""
+    await set_playing(hass, mock_kodi)
     await setup_integration(hass, mock_config_entry)
     await advance_time(hass, freezer, SCAN_INTERVAL)
+    assert hass.states.get(ENTITY_ID).state == MediaPlayerState.PLAYING
     (device,) = dr.async_entries_for_config_entry(
         device_registry, mock_config_entry.entry_id
     )
     device_registry.async_update_device(device.id, name_by_user=name_by_user)
-    mock_kodi.reset_mock()
+    # Kodi stopped after the last poll, so pykodi finds no player
+    mock_kodi.set_shuffle.return_value = False
 
     with pytest.raises(ServiceValidationError) as exc_info:
         await media_player_action(hass, "shuffle_set", {"shuffle": True})
@@ -4021,7 +4023,30 @@ async def test_shuffle_without_a_player(
     assert exc_info.value.translation_domain == DOMAIN
     assert exc_info.value.translation_key == "no_active_player"
     assert exc_info.value.translation_placeholders == {"name": name}
-    assert mock_kodi.method_calls == []
+    mock_kodi.set_shuffle.assert_awaited_once_with(True)
+
+
+@pytest.mark.usefixtures("mock_connection")
+@pytest.mark.parametrize(
+    "shuffle", [pytest.param(True, id="on"), pytest.param(False, id="off")]
+)
+async def test_shuffle_once_kodi_plays_again(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_kodi: MagicMock,
+    freezer: FrozenDateTimeFactory,
+    shuffle: bool,
+) -> None:
+    """Test shuffle reaches Kodi that started playing after the last poll."""
+    set_idle(mock_kodi)
+    await setup_integration(hass, mock_config_entry)
+    await advance_time(hass, freezer, SCAN_INTERVAL)
+    assert hass.states.get(ENTITY_ID).state == MediaPlayerState.IDLE
+    mock_kodi.set_shuffle.return_value = True
+
+    await media_player_action(hass, "shuffle_set", {"shuffle": shuffle})
+
+    mock_kodi.set_shuffle.assert_awaited_once_with(shuffle)
 
 
 @pytest.mark.usefixtures("mock_connection")
@@ -4072,6 +4097,39 @@ async def test_media_seek_to_a_finite_position(
     await media_player_action(hass, "media_seek", {"seek_position": position})
 
     mock_kodi.media_seek.assert_awaited_once_with(position)
+
+
+@pytest.mark.usefixtures("mock_connection")
+@pytest.mark.parametrize(
+    ("name_by_user", "name"),
+    [
+        pytest.param(None, "name", id="name"),
+        pytest.param("Living room", "Living room", id="name_by_user"),
+    ],
+)
+async def test_media_seek_without_a_player(
+    hass: HomeAssistant,
+    device_registry: dr.DeviceRegistry,
+    mock_config_entry: MockConfigEntry,
+    mock_kodi: MagicMock,
+    name_by_user: str | None,
+    name: str,
+) -> None:
+    """Test a seek while Kodi plays nothing names the device."""
+    await setup_integration(hass, mock_config_entry)
+    (device,) = dr.async_entries_for_config_entry(
+        device_registry, mock_config_entry.entry_id
+    )
+    device_registry.async_update_device(device.id, name_by_user=name_by_user)
+    mock_kodi.media_seek.return_value = False
+
+    with pytest.raises(ServiceValidationError) as exc_info:
+        await media_player_action(hass, "media_seek", {"seek_position": 10})
+
+    assert exc_info.value.translation_domain == DOMAIN
+    assert exc_info.value.translation_key == "no_active_player_seek"
+    assert exc_info.value.translation_placeholders == {"name": name}
+    mock_kodi.media_seek.assert_awaited_once_with(10)
 
 
 async def browse_media(
