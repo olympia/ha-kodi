@@ -201,8 +201,8 @@ class KodiConfigFlow(ConfigFlow, domain=DOMAIN):
         errors = {}
 
         if user_input is not None:
-            self._username = user_input.get(CONF_USERNAME)
-            self._password = user_input.get(CONF_PASSWORD)
+            self._username = user_input.get(CONF_USERNAME) or None
+            self._password = user_input.get(CONF_PASSWORD) or None
 
             try:
                 await validate_http(self.hass, self._get_data())
@@ -228,11 +228,8 @@ class KodiConfigFlow(ConfigFlow, domain=DOMAIN):
         errors = {}
 
         if user_input is not None:
-            self._ws_port = user_input.get(CONF_WS_PORT)
-
-            # optional ints return 0 rather than None when empty
-            if self._ws_port == 0:
-                self._ws_port = None
+            # 0 is no port
+            self._ws_port = user_input.get(CONF_WS_PORT) or None
 
             try:
                 await validate_ws(self.hass, self._get_data())
