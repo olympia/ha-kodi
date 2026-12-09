@@ -197,3 +197,43 @@ async def test_if_fires_on_state_change_legacy(
     await hass.async_block_till_done()
     assert len(service_calls) == 2
     assert service_calls[1].data["some"] == f"turn_on - {kodi_media_player} - 0"
+
+
+@pytest.mark.usefixtures("mock_kodi")
+async def test_turn_off_fires_for_the_renamed_media_player(
+    hass: HomeAssistant,
+    entity_registry: er.EntityRegistry,
+    service_calls: list[ServiceCall],
+    kodi_media_player: str,
+) -> None:
+    """Test the turn off trigger follows a media player renamed after it was attached."""
+    entry = entity_registry.async_get(kodi_media_player)
+    assert await async_setup_component(
+        hass,
+        automation.DOMAIN,
+        {
+            automation.DOMAIN: {
+                "trigger": {
+                    "platform": "device",
+                    "domain": DOMAIN,
+                    "device_id": entry.device_id,
+                    "entity_id": entry.id,
+                    "type": "turn_off",
+                },
+                "action": {
+                    "service": "test.automation",
+                    "data_template": {"some": "{{ trigger.entity_id }}"},
+                },
+            }
+        },
+    )
+    renamed = f"{MP_DOMAIN}.renamed"
+    entity_registry.async_update_entity(kodi_media_player, new_entity_id=renamed)
+    await hass.async_block_till_done()
+
+    await hass.services.async_call(
+        MP_DOMAIN, "turn_off", {"entity_id": renamed}, blocking=True
+    )
+    await hass.async_block_till_done()
+
+    assert [call.data["some"] for call in service_calls[1:]] == [renamed]

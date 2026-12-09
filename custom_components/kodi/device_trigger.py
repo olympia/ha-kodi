@@ -94,12 +94,13 @@ def _attach_trigger(
     trigger_info: TriggerInfo,
 ) -> CALLBACK_TYPE:
     registry = er.async_get(hass)
-    entity_id = er.async_resolve_entity_id(registry, config[ATTR_ENTITY_ID])
     trigger_data = trigger_info["trigger_data"]
     job = HassJob(action)
 
     @callback
     def _handle_event(event: Event) -> None:
+        # Resolved at each event, so a renamed media player still matches
+        entity_id = er.async_resolve_entity_id(registry, config[ATTR_ENTITY_ID])
         if event.data[ATTR_ENTITY_ID] == entity_id:
             hass.async_run_hass_job(
                 job,
