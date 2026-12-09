@@ -1,23 +1,74 @@
 """Tests for the Kodi notify platform."""
 
+from collections.abc import Callable, Generator
+from datetime import timedelta
 import logging
 import math
 from typing import Any
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 from aiohttp import hdrs, web
-from pykodi import ProtocolError, TransportError
+from freezegun.api import FrozenDateTimeFactory
+from pykodi import CannotConnectError, ProtocolError, TransportError
 import pytest
 from pytest_aiohttp import AiohttpRawServer
+from pytest_homeassistant.common import (
+    MockConfigEntry,
+    async_fire_time_changed,
+    snapshot_platform,
+)
+from syrupy.assertion import SnapshotAssertion
 
+from custom_components.kodi import PLATFORMS
+from custom_components.kodi.connection import KodiConnectionManager
 from custom_components.kodi.const import DOMAIN
-from homeassistant.components.notify import DOMAIN as NOTIFY_DOMAIN
+from homeassistant.components.notify import (
+    ATTR_MESSAGE,
+    ATTR_TITLE,
+    DOMAIN as NOTIFY_DOMAIN,
+    SERVICE_SEND_MESSAGE,
+)
+from homeassistant.const import (
+    ATTR_ENTITY_ID,
+    STATE_UNAVAILABLE,
+    STATE_UNKNOWN,
+    Platform,
+)
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.setup import async_setup_component
+from homeassistant.util import dt as dt_util
 
-from .util import login_page_error
+from . import setup_integration
+from .util import UUID, login_page_error
+
+ENTITY_ID = "notify.name"
+MEDIA_PLAYER_ID = "media_player.name"
+WATCHDOG_INTERVAL = timedelta(seconds=10)
+
+websocket = pytest.mark.parametrize(
+    "can_subscribe", [pytest.param(True, id="websocket")]
+)
+
+
+@pytest.fixture(autouse=True)
+def platforms() -> Generator[None]:
+    """Set up only the notify platform of the config entry."""
+    with patch("custom_components.kodi.PLATFORMS", [Platform.NOTIFY]):
+        yield
+
+
+async def send_message(hass: HomeAssistant, **data: str) -> None:
+    """Send a message with the notify entity of Kodi."""
+    await hass.services.async_call(
+        NOTIFY_DOMAIN,
+        SERVICE_SEND_MESSAGE,
+        {ATTR_ENTITY_ID: ENTITY_ID, ATTR_MESSAGE: "Hello", **data},
+        blocking=True,
+    )
+
 
 NOTIFY_CONFIG = {
     NOTIFY_DOMAIN: {
@@ -336,3 +387,191 @@ async def test_connection_settings(hass: HomeAssistant) -> None:
         timeout=5,
         session=async_get_clientsession(hass),
     )
+
+
+@pytest.mark.usefixtures("mock_connection", "mock_kodi")
+@pytest.mark.parametrize(
+    "unique_id",
+    [pytest.param(UUID, id="unique_id"), pytest.param(None, id="no_unique_id")],
+)
+async def test_entity(
+    hass: HomeAssistant,
+    entity_registry: er.EntityRegistry,
+    mock_config_entry: MockConfigEntry,
+    snapshot: SnapshotAssertion,
+) -> None:
+    """Test the registered notify entity and its state."""
+    await setup_integration(hass, mock_config_entry)
+
+    await snapshot_platform(hass, entity_registry, snapshot, mock_config_entry.entry_id)
+
+
+@pytest.mark.usefixtures("mock_connection")
+@pytest.mark.parametrize(
+    ("data", "expected_title"),
+    [
+        pytest.param({ATTR_TITLE: "Test"}, "Test", id="title"),
+        pytest.param({}, "Home Assistant", id="no_title"),
+        pytest.param({ATTR_TITLE: ""}, "", id="empty_title"),
+    ],
+)
+async def test_entity_send_message(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_kodi: MagicMock,
+    freezer: FrozenDateTimeFactory,
+    data: dict[str, str],
+    expected_title: str,
+) -> None:
+    """Test the notify entity shows the message on Kodi."""
+    await setup_integration(hass, mock_config_entry)
+
+    await send_message(hass, **data)
+
+    mock_kodi.send_notification.assert_awaited_once_with(
+        expected_title, "Hello", "info", 10000
+    )
+    assert hass.states.get(ENTITY_ID).state == dt_util.utcnow().isoformat()
+
+
+@pytest.mark.usefixtures("mock_connection")
+@pytest.mark.parametrize(
+    ("error", "translation_key"),
+    [
+        pytest.param(
+            TransportError("Unable to connect"), "notify_failed", id="transport"
+        ),
+        pytest.param(
+            ProtocolError(-32602, "Invalid params.", {}),
+            "notify_rejected",
+            id="protocol",
+        ),
+    ],
+)
+async def test_entity_send_message_error(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_kodi: MagicMock,
+    error: Exception,
+    translation_key: str,
+) -> None:
+    """Test an error of Kodi raises a translated error and records no notification."""
+    mock_kodi.send_notification.side_effect = error
+    await setup_integration(hass, mock_config_entry)
+
+    with pytest.raises(HomeAssistantError) as err:
+        await send_message(hass)
+
+    assert err.value.translation_domain == DOMAIN
+    assert err.value.translation_key == translation_key
+    assert err.value.__cause__ is None
+    assert hass.states.get(ENTITY_ID).state == STATE_UNKNOWN
+
+
+@websocket
+@pytest.mark.usefixtures("mock_kodi")
+async def test_entity_unavailable_while_kodi_is_off(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_connection: MagicMock,
+) -> None:
+    """Test the notify entity is unavailable while Kodi is off over WebSocket."""
+    mock_connection.connected = False
+    mock_connection.connect.side_effect = CannotConnectError
+
+    await setup_integration(hass, mock_config_entry)
+
+    assert hass.states.get(ENTITY_ID).state == STATE_UNAVAILABLE
+
+
+@websocket
+@pytest.mark.usefixtures("mock_kodi")
+async def test_entity_follows_the_connection(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_connection: MagicMock,
+) -> None:
+    """Test the notify entity is unavailable after Kodi quits, until it is back."""
+    await setup_integration(hass, mock_config_entry)
+    assert hass.states.get(ENTITY_ID).state == STATE_UNKNOWN
+
+    await mock_connection.server.System.OnQuit("xbmc", None)
+    await hass.async_block_till_done()
+    assert hass.states.get(ENTITY_ID).state == STATE_UNAVAILABLE
+
+    async_fire_time_changed(hass, dt_util.utcnow() + WATCHDOG_INTERVAL)
+    await hass.async_block_till_done()
+    assert hass.states.get(ENTITY_ID).state == STATE_UNKNOWN
+
+
+@pytest.mark.usefixtures("mock_connection")
+async def test_entity_available_over_http_while_kodi_is_off(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_kodi: MagicMock,
+) -> None:
+    """Test the notify entity stays available over HTTP, and sending fails."""
+    mock_kodi.get_application_properties.side_effect = TransportError(
+        "Unable to connect"
+    )
+    mock_kodi.send_notification.side_effect = TransportError("Unable to connect")
+
+    await setup_integration(hass, mock_config_entry)
+
+    assert hass.states.get(ENTITY_ID).state == STATE_UNKNOWN
+    with pytest.raises(HomeAssistantError) as err:
+        await send_message(hass)
+    assert err.value.translation_key == "notify_failed"
+
+
+@pytest.mark.usefixtures("mock_connection")
+async def test_entity_with_the_other_platforms(
+    hass: HomeAssistant,
+    entity_registry: er.EntityRegistry,
+    mock_config_entry: MockConfigEntry,
+    mock_kodi: MagicMock,
+) -> None:
+    """Test the entry sets up the notify entity on the device of the media player."""
+    with patch("custom_components.kodi.PLATFORMS", PLATFORMS):
+        await setup_integration(hass, mock_config_entry)
+
+    notify_entry = entity_registry.async_get(ENTITY_ID)
+    assert notify_entry is not None
+    assert notify_entry.device_id is not None
+    assert (
+        notify_entry.device_id == entity_registry.async_get(MEDIA_PLAYER_ID).device_id
+    )
+    await send_message(hass)
+    mock_kodi.send_notification.assert_awaited_once_with(
+        "Home Assistant", "Hello", "info", 10000
+    )
+
+
+@websocket
+@pytest.mark.usefixtures("mock_connection", "mock_kodi")
+async def test_entity_stops_following_the_connection_after_unload(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+) -> None:
+    """Test the unload removes the listener of the entity from the manager."""
+    add_listener = KodiConnectionManager.async_add_listener
+    removers: list[MagicMock] = []
+
+    def track_listener(
+        manager: KodiConnectionManager, listener: Callable[[], None]
+    ) -> MagicMock:
+        removers.append(MagicMock(side_effect=add_listener(manager, listener)))
+        return removers[-1]
+
+    with patch.object(
+        KodiConnectionManager,
+        "async_add_listener",
+        autospec=True,
+        side_effect=track_listener,
+    ):
+        await setup_integration(hass, mock_config_entry)
+    assert len(removers) == 1
+
+    assert await hass.config_entries.async_unload(mock_config_entry.entry_id)
+
+    removers[0].assert_called_once_with()

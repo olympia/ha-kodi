@@ -1,4 +1,4 @@
-"""Kodi notification service."""
+"""Kodi notifications."""
 
 import logging
 from typing import Any, override
@@ -12,6 +12,8 @@ from homeassistant.components.notify import (
     ATTR_TITLE_DEFAULT,
     PLATFORM_SCHEMA as NOTIFY_PLATFORM_SCHEMA,
     BaseNotificationService,
+    NotifyEntity,
+    NotifyEntityFeature,
 )
 from homeassistant.const import (
     CONF_HOST,
@@ -24,10 +26,12 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.typing import ConfigType, DiscoveryInfoType
 
-from .connection import _error_text
+from .connection import KodiConfigEntry, _error_text
 from .const import DOMAIN
+from .entity import kodi_device_info
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -36,6 +40,8 @@ PARALLEL_UPDATES = 0
 DEFAULT_PORT = 8080
 DEFAULT_PROXY_SSL = False
 DEFAULT_TIMEOUT = 5
+DEFAULT_ICON = "info"
+DEFAULT_DISPLAYTIME = 10000
 # The JSON-RPC schema of GUI.ShowNotification rejects a shorter display time
 MIN_DISPLAYTIME = 1500
 
@@ -66,6 +72,80 @@ def _displaytime(value: Any) -> int:
             translation_placeholders={"displaytime": str(value)},
         )
     return displaytime
+
+
+async def _async_send(
+    kodi: Kodi, title: str, message: str, icon: str, displaytime: int
+) -> None:
+    """Show the notification on Kodi."""
+    # A TransportError prints its arguments, and they can hold the request
+    # with its login, so the errors are not chained
+    try:
+        await kodi.send_notification(title, message, icon, displaytime)
+    except TransportError as err:
+        _LOGGER.debug("Sending the notification to Kodi failed: %s", _error_text(err))
+        raise HomeAssistantError(
+            translation_domain=DOMAIN,
+            translation_key="notify_failed",
+        ) from None
+    except ProtocolError as err:
+        _LOGGER.debug("Kodi rejected the notification: %s", _error_text(err))
+        raise HomeAssistantError(
+            translation_domain=DOMAIN,
+            translation_key="notify_rejected",
+        ) from None
+
+
+async def async_setup_entry(
+    hass: HomeAssistant,
+    config_entry: KodiConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
+) -> None:
+    """Set up the Kodi notify entity."""
+    async_add_entities([KodiNotifyEntity(config_entry)])
+
+
+class KodiNotifyEntity(NotifyEntity):
+    """Show notifications on Kodi."""
+
+    _attr_has_entity_name = True
+    _attr_name = None
+    _attr_supported_features = NotifyEntityFeature.TITLE
+
+    def __init__(self, config_entry: KodiConfigEntry) -> None:
+        """Initialize the entity."""
+        self._manager = config_entry.runtime_data
+        self._attr_unique_id = config_entry.unique_id or config_entry.entry_id
+        self._attr_device_info = kodi_device_info(config_entry)
+
+    @property
+    @override
+    def available(self) -> bool:
+        """Return if Kodi can be reached over WebSocket, always over HTTP."""
+        return (
+            not self._manager.connection.can_subscribe
+            or self._manager.version is not None
+        )
+
+    @override
+    async def async_added_to_hass(self) -> None:
+        """Follow the connection to Kodi over WebSocket."""
+        await super().async_added_to_hass()
+        if self._manager.connection.can_subscribe:
+            self.async_on_remove(
+                self._manager.async_add_listener(self.async_write_ha_state)
+            )
+
+    @override
+    async def async_send_message(self, message: str, title: str | None = None) -> None:
+        """Show the notification on Kodi."""
+        await _async_send(
+            self._manager.kodi,
+            ATTR_TITLE_DEFAULT if title is None else title,
+            message,
+            DEFAULT_ICON,
+            DEFAULT_DISPLAYTIME,
+        )
 
 
 async def async_get_service(
@@ -114,24 +194,7 @@ class KodiNotificationService(BaseNotificationService):
         """Send a message to Kodi."""
         data = kwargs.get(ATTR_DATA) or {}
 
-        displaytime = _displaytime(data.get(ATTR_DISPLAYTIME, 10000))
-        icon = data.get(ATTR_ICON, "info")
+        displaytime = _displaytime(data.get(ATTR_DISPLAYTIME, DEFAULT_DISPLAYTIME))
+        icon = data.get(ATTR_ICON, DEFAULT_ICON)
         title = kwargs.get(ATTR_TITLE, ATTR_TITLE_DEFAULT)
-        # A TransportError prints its arguments, and they can hold the request
-        # with its login, so the errors are not chained
-        try:
-            await self._kodi.send_notification(title, message, icon, displaytime)
-        except TransportError as err:
-            _LOGGER.debug(
-                "Sending the notification to Kodi failed: %s", _error_text(err)
-            )
-            raise HomeAssistantError(
-                translation_domain=DOMAIN,
-                translation_key="notify_failed",
-            ) from None
-        except ProtocolError as err:
-            _LOGGER.debug("Kodi rejected the notification: %s", _error_text(err))
-            raise HomeAssistantError(
-                translation_domain=DOMAIN,
-                translation_key="notify_rejected",
-            ) from None
+        await _async_send(self._kodi, title, message, icon, displaytime)
