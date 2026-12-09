@@ -29,6 +29,8 @@ It is the Kodi integration of the Home Assistant Core dev branch with:
   - **Video codec**, **Video width** and **Video height** (diagnostic, disabled by default).
 
   These cover what the mediainfo bridge add-on sends in its `kodi_keypress` events, except the title and the file.
+- the `media_season` and `media_episode` attributes of the media player are text, like `"3"`, the type Home Assistant gives them, where they used to be numbers. A template that compares them to a number has to compare them to text or convert them with `int`.
+- the `media_content_id` attribute of the media player is the ID Kodi reports for the playing item of its library or PVR, as text, like `"42"`. For a movie, an episode, a song or a TV channel this is the ID the media browser uses. A file that holds more than one episode can report the ID of another episode of the same file, and radio channels are not in the media browser. It used to be the scraper IDs of a movie or episode, like `{"imdb": "tt0000001"}`, or the unique ID of a channel, so a template that reads the IMDb ID from it no longer works. A file outside the library has no content ID.
 - the `dynamic_range` attribute of the media player is deprecated. A repair issue asks you to move your automations, scripts and templates to the sensor, because the attribute will be removed in June 2027, with Home Assistant 2027.6.
 
 The [roadmap](#roadmap) lists what comes next.
@@ -91,7 +93,6 @@ To go back to the built-in Kodi integration:
 Each item is a separate change, in the order of the planned core pull requests:
 
 - errors of media player commands and actions are raised instead of only logged
-- strict typing
 
 ## Development
 
@@ -125,6 +126,7 @@ These are the only differences from what the code would be in core:
 - `translations/` is generated, see above. Core generates it at build time.
 - `brand/` holds the images of the [brands repository](https://github.com/home-assistant/brands), because a custom integration ships its own.
 - The tests import `custom_components.kodi` instead of `homeassistant.components.kodi`, with the imports sorted again by ruff.
+- `pyproject.toml` sets the strict mypy checks for the integration, which core turns on with the `.strict-typing` line of the integration.
 
 ## License
 

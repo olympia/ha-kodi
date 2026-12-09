@@ -2,7 +2,7 @@
 
 from collections.abc import Mapping
 import logging
-from typing import Any, override
+from typing import TYPE_CHECKING, Any, override
 
 import probatio
 from pykodi import CannotConnectError, InvalidAuthError, Kodi, get_kodi_connection
@@ -34,14 +34,14 @@ from .const import (
 _LOGGER = logging.getLogger(__name__)
 
 
-async def validate_http(hass: HomeAssistant, data):
+async def validate_http(hass: HomeAssistant, data: Mapping[str, Any]) -> None:
     """Validate the user input allows us to connect over HTTP."""
 
     host = data[CONF_HOST]
     port = data[CONF_PORT]
     username = data.get(CONF_USERNAME)
     password = data.get(CONF_PASSWORD)
-    ssl = data.get(CONF_SSL)
+    ssl = bool(data.get(CONF_SSL))
     session = async_get_clientsession(hass)
 
     _LOGGER.debug("Connecting to %s:%s over HTTP", host, port)
@@ -57,7 +57,7 @@ async def validate_http(hass: HomeAssistant, data):
         raise InvalidAuth from error
 
 
-async def validate_ws(hass: HomeAssistant, data):
+async def validate_ws(hass: HomeAssistant, data: Mapping[str, Any]) -> None:
     """Validate the user input allows us to connect over WS."""
     if not (ws_port := data.get(CONF_WS_PORT)):
         return
@@ -66,7 +66,7 @@ async def validate_ws(hass: HomeAssistant, data):
     port = data[CONF_PORT]
     username = data.get(CONF_USERNAME)
     password = data.get(CONF_PASSWORD)
-    ssl = data.get(CONF_SSL)
+    ssl = bool(data.get(CONF_SSL))
 
     session = async_get_clientsession(hass)
 
@@ -374,7 +374,7 @@ class KodiConfigFlow(ConfigFlow, domain=DOMAIN):
         )
 
     @callback
-    def _show_user_form(self, errors=None):
+    def _show_user_form(self, errors: dict[str, str] | None = None) -> ConfigFlowResult:
         default_port = self._port or DEFAULT_PORT
         default_ssl = self._ssl or DEFAULT_SSL
         schema = probatio.Schema(
@@ -390,7 +390,9 @@ class KodiConfigFlow(ConfigFlow, domain=DOMAIN):
         )
 
     @callback
-    def _show_ws_port_form(self, errors=None):
+    def _show_ws_port_form(
+        self, errors: dict[str, str] | None = None
+    ) -> ConfigFlowResult:
         suggestion = self._ws_port or DEFAULT_WS_PORT
         schema = probatio.Schema(
             {
@@ -427,7 +429,7 @@ class KodiConfigFlow(ConfigFlow, domain=DOMAIN):
         )
 
     @callback
-    def _create_entry(self):
+    def _create_entry(self) -> ConfigFlowResult:
         # Another flow can add this Kodi while this one waits for the user
         if self.unique_id is None:
             self._async_abort_entries_match(
@@ -435,6 +437,8 @@ class KodiConfigFlow(ConfigFlow, domain=DOMAIN):
             )
         elif self._async_entry_added_by_hand_at_address():
             return self.async_abort(reason="already_configured")
+        if TYPE_CHECKING:
+            assert self._host is not None
         return self.async_create_entry(
             title=self._name or self._host,
             data=self._get_data(),

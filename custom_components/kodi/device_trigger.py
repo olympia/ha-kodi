@@ -90,16 +90,16 @@ def _attach_trigger(
     hass: HomeAssistant,
     config: ConfigType,
     action: TriggerActionType,
-    event_type,
+    event_type: str,
     trigger_info: TriggerInfo,
-):
+) -> CALLBACK_TYPE:
     registry = er.async_get(hass)
     entity_id = er.async_resolve_entity_id(registry, config[ATTR_ENTITY_ID])
     trigger_data = trigger_info["trigger_data"]
     job = HassJob(action)
 
     @callback
-    def _handle_event(event: Event):
+    def _handle_event(event: Event) -> None:
         if event.data[ATTR_ENTITY_ID] == entity_id:
             hass.async_run_hass_job(
                 job,

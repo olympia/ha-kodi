@@ -1,7 +1,11 @@
 """Support for media browsing."""
 
 import asyncio
+from collections.abc import Awaitable, Callable, Mapping
 import contextlib
+from typing import TYPE_CHECKING, Any
+
+from pykodi import Kodi
 
 from homeassistant.components import media_source
 from homeassistant.components.media_player import (
@@ -10,6 +14,7 @@ from homeassistant.components.media_player import (
     MediaClass,
     MediaType,
 )
+from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 
 from .const import DOMAIN
@@ -21,14 +26,14 @@ PLAYABLE_MEDIA_TYPES = [
     MediaType.TVSHOW,
 ]
 
-CONTAINER_TYPES_SPECIFIC_MEDIA_CLASS = {
+CONTAINER_TYPES_SPECIFIC_MEDIA_CLASS: dict[str, MediaClass] = {
     MediaType.ALBUM: MediaClass.ALBUM,
     MediaType.ARTIST: MediaClass.ARTIST,
     MediaType.SEASON: MediaClass.SEASON,
     MediaType.TVSHOW: MediaClass.TV_SHOW,
 }
 
-CHILD_TYPE_MEDIA_CLASS = {
+CHILD_TYPE_MEDIA_CLASS: dict[str, MediaClass] = {
     MediaType.SEASON: MediaClass.SEASON,
     MediaType.ALBUM: MediaClass.ALBUM,
     MediaType.ARTIST: MediaClass.ARTIST,
@@ -40,7 +45,14 @@ CHILD_TYPE_MEDIA_CLASS = {
 }
 
 
-async def build_item_response(media_library, payload, get_thumbnail_url=None):
+type ThumbnailUrlGetter = Callable[..., Awaitable[str | None]]
+
+
+async def build_item_response(
+    media_library: Kodi,
+    payload: Mapping[str, str],
+    get_thumbnail_url: ThumbnailUrlGetter,
+) -> BrowseMedia | None:
     """Create response payload for the provided media query."""
     search_id = payload["search_id"]
     search_type = payload["search_type"]
@@ -53,6 +65,8 @@ async def build_item_response(media_library, payload, get_thumbnail_url=None):
 
     if media is None:
         return None
+    if TYPE_CHECKING:
+        assert title is not None
 
     children = await asyncio.gather(
         *(item_payload(item, get_thumbnail_url) for item in media)
@@ -83,7 +97,9 @@ async def build_item_response(media_library, payload, get_thumbnail_url=None):
     return response
 
 
-async def item_payload(item, get_thumbnail_url=None):
+async def item_payload(
+    item: Mapping[str, Any], get_thumbnail_url: ThumbnailUrlGetter | None = None
+) -> BrowseMedia:
     """Create response payload for a single media item.
 
     Used by async_browse_media.
@@ -164,7 +180,7 @@ async def item_payload(item, get_thumbnail_url=None):
     )
 
 
-def _image(item):
+def _image(item: Mapping[str, Any]) -> str | None:
     """Return the Kodi image of a library item, or None."""
     if "art" in item:
         image = item["art"].get("poster", item.get("thumbnail"))
@@ -183,7 +199,7 @@ def media_source_content_filter(item: BrowseMedia) -> bool:
     )
 
 
-async def library_payload(hass):
+async def library_payload(hass: HomeAssistant) -> BrowseMedia:
     """Create response payload to describe contents of a specific library.
 
     Used by async_browse_media.
@@ -229,7 +245,7 @@ async def library_payload(hass):
         )
         # If domain is None, it's overview of available sources
         if item.domain is None:
-            library_info.children.extend(item.children)
+            library_info.children.extend(item.children or [])
         else:
             library_info.children.append(item)
 
@@ -276,7 +292,9 @@ def _season_ids(
     return tv_show_id, season
 
 
-async def _get_season(media_library, tv_show_id, season):
+async def _get_season(
+    media_library: Kodi, tv_show_id: int, season: int
+) -> dict[str, Any] | None:
     """Return the season of a TV show with this number, or None."""
     seasons = await media_library.get_seasons(
         tv_show_id=tv_show_id, properties=["season", "thumbnail", "art"]
@@ -287,11 +305,13 @@ async def _get_season(media_library, tv_show_id, season):
     )
 
 
-async def get_media_info(media_library, search_id, search_type):
+async def get_media_info(
+    media_library: Kodi, search_id: str, search_type: str
+) -> tuple[str | None, str | None, list[dict[str, Any]] | None]:
     """Fetch media/album."""
     image = None
     title = None
-    media = None
+    media: list[dict[str, Any]] | None = None
 
     properties = ["thumbnail", "art"]
     if search_type == MediaType.ALBUM:
@@ -302,7 +322,7 @@ async def get_media_info(media_library, search_id, search_type):
             )
             image = _image(album["albumdetails"])
             title = album["albumdetails"]["label"]
-            media = await media_library.get_songs(
+            reply = await media_library.get_songs(
                 album_id=album_id,
                 properties=[
                     "albumid",
@@ -314,27 +334,27 @@ async def get_media_info(media_library, search_id, search_type):
                     "art",
                 ],
             )
-            media = media.get("songs", [])
+            media = reply.get("songs", [])
         else:
-            media = await media_library.get_albums(properties=properties)
-            media = media.get("albums", [])
+            reply = await media_library.get_albums(properties=properties)
+            media = reply.get("albums", [])
             title = "Albums"
 
     elif search_type == MediaType.ARTIST:
         if search_id:
             artist_id = _library_id(search_id)
-            media = await media_library.get_albums(
+            reply = await media_library.get_albums(
                 artist_id=artist_id, properties=properties
             )
-            media = media.get("albums", [])
+            media = reply.get("albums", [])
             artist = await media_library.get_artist_details(
                 artist_id=artist_id, properties=properties
             )
             image = _image(artist["artistdetails"])
             title = artist["artistdetails"]["label"]
         else:
-            media = await media_library.get_artists(properties)
-            media = media.get("artists", [])
+            reply = await media_library.get_artists(properties)
+            media = reply.get("artists", [])
             title = "Artists"
 
     elif search_type == "library_music":
@@ -347,36 +367,36 @@ async def get_media_info(media_library, search_id, search_type):
             # A movie is not a folder, so only its ID is checked
             _library_id(search_id)
         else:
-            media = await media_library.get_movies(properties)
-            media = media.get("movies", [])
+            reply = await media_library.get_movies(properties)
+            media = reply.get("movies", [])
             title = "Movies"
 
     elif search_type == MediaType.TVSHOW:
         if search_id:
             tv_show_id = _library_id(search_id)
-            media = await media_library.get_seasons(
+            reply = await media_library.get_seasons(
                 tv_show_id=tv_show_id,
                 properties=["thumbnail", "season", "tvshowid", "art"],
             )
-            media = media.get("seasons", [])
+            media = reply.get("seasons", [])
             tvshow = await media_library.get_tv_show_details(
                 tv_show_id=tv_show_id, properties=properties
             )
             image = _image(tvshow["tvshowdetails"])
             title = tvshow["tvshowdetails"]["label"]
         else:
-            media = await media_library.get_tv_shows(properties)
-            media = media.get("tvshows", [])
+            reply = await media_library.get_tv_shows(properties)
+            media = reply.get("tvshows", [])
             title = "TV Shows"
 
     elif search_type == MediaType.SEASON:
         tv_show_id, season_id = _season_ids(search_id)
-        media = await media_library.get_episodes(
+        reply = await media_library.get_episodes(
             tv_show_id=tv_show_id,
             season_id=season_id,
             properties=["thumbnail", "art"],
         )
-        media = media.get("episodes", [])
+        media = reply.get("episodes", [])
         # The episodes of a season can include specials Kodi sorts into it
         if season := await _get_season(media_library, tv_show_id, season_id):
             image = _image(season)
@@ -399,7 +419,7 @@ async def get_media_info(media_library, search_id, search_type):
     return image, title, media
 
 
-DETAILS_GETTERS = {
+DETAILS_GETTERS: dict[str, tuple[str, str, str]] = {
     MediaType.ALBUM: ("get_album_details", "album_id", "albumdetails"),
     MediaType.ARTIST: ("get_artist_details", "artist_id", "artistdetails"),
     MediaType.MOVIE: ("get_movie_details", "movie_id", "moviedetails"),
@@ -409,7 +429,9 @@ DETAILS_GETTERS = {
 }
 
 
-async def get_media_image(media_library, media_id, media_type):
+async def get_media_image(
+    media_library: Kodi, media_id: str, media_type: str
+) -> str | None:
     """Return the Kodi image of a browsed item without asking for its children."""
     if media_type == MediaType.SEASON:
         season = await _get_season(media_library, *_season_ids(media_id))

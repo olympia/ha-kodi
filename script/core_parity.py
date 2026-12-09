@@ -4,7 +4,8 @@ The pylint plugins and the quality scale checks of core only work on the
 layout of core. This script copies the integration and its tests to where they
 would be in core, undoing the differences listed in README.md, so the checks
 of core can run on them. Run ruff --fix on the tests in core afterwards, to
-sort the imports again.
+sort the imports again, and python -m script.hassfest -p mypy_config, to
+generate mypy.ini for .strict-typing.
 """
 
 import argparse
@@ -19,6 +20,7 @@ ROOT = Path(__file__).parent.parent
 CUSTOM_ONLY = ("brand", "translations")
 CUSTOM_MANIFEST_KEYS = ("issue_tracker", "version")
 CORE_MANIFEST_KEYS = ("codeowners", "documentation")
+STRICT_TYPING = f"homeassistant.components.{DOMAIN}.*"
 
 
 def pinned(requirement: str) -> str:
@@ -45,6 +47,24 @@ def core_manifest(manifest: str, core: str) -> str:
         if match := re.search(rf'^(\s*"{key}": ).*?(,?)$', text, re.MULTILINE):
             text = f"{text[: match.start()]}{match[1]}{json.dumps(value)}{match[2]}{text[match.end() :]}"
     return text
+
+
+def strict_typing(text: str) -> str:
+    """Return .strict-typing of core with the integration in it."""
+    line = f"{STRICT_TYPING}\n"
+    lines = text.splitlines(keepends=True)
+    if line in lines:
+        return text
+    index = next(
+        (
+            index
+            for index, other in enumerate(lines)
+            if other.startswith("homeassistant.components.") and other > line
+        ),
+        len(lines),
+    )
+    lines.insert(index, line)
+    return "".join(lines)
 
 
 def main() -> int:
@@ -85,6 +105,11 @@ def main() -> int:
             ),
             encoding="utf-8",
         )
+
+    typing_file = args.core / ".strict-typing"
+    typing_file.write_text(
+        strict_typing(typing_file.read_text(encoding="utf-8")), encoding="utf-8"
+    )
     return 0
 
 

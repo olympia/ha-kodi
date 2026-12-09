@@ -2223,7 +2223,7 @@ async def test_removed_entity_ignores_kodi(
     [
         pytest.param(-1, -1, None, None, id="unset"),
         pytest.param(-2, -3, None, None, id="other_negative"),
-        pytest.param(0, 0, 0, 0, id="special"),
+        pytest.param(0, 0, "0", "0", id="special"),
     ],
 )
 async def test_season_and_episode(
@@ -2233,8 +2233,8 @@ async def test_season_and_episode(
     freezer: FrozenDateTimeFactory,
     season: int,
     episode: int,
-    expected_season: int | None,
-    expected_episode: int | None,
+    expected_season: str | None,
+    expected_episode: str | None,
 ) -> None:
     """Test negative season and episode numbers are not reported, while 0 is kept."""
     await set_playing(
@@ -2249,6 +2249,28 @@ async def test_season_and_episode(
     attributes = hass.states.get(ENTITY_ID).attributes
     assert attributes.get(ATTR_MEDIA_SEASON) == expected_season
     assert attributes.get(ATTR_MEDIA_EPISODE) == expected_episode
+
+
+@pytest.mark.usefixtures("mock_connection")
+async def test_content_id_outside_library(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_kodi: MagicMock,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Test a file outside the Kodi library has no content ID."""
+    await set_playing(
+        hass,
+        mock_kodi,
+        {"label": "Video.mkv", "type": "unknown", "file": "/media/Video.mkv"},
+    )
+    await setup_integration(hass, mock_config_entry)
+
+    await advance_time(hass, freezer, SCAN_INTERVAL)
+
+    state = hass.states.get(ENTITY_ID)
+    assert state.state == MediaPlayerState.PLAYING
+    assert ATTR_MEDIA_CONTENT_ID not in state.attributes
 
 
 @pytest.mark.usefixtures("mock_connection")

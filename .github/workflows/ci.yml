@@ -114,6 +114,7 @@ jobs:
         run: |
           python ../ha-kodi/script/core_parity.py .
           ruff check --fix --quiet tests/components/kodi
+          python -m script.hassfest -p mypy_config > /dev/null
           git status --short
       - name: Run ruff
         working-directory: core

@@ -2,6 +2,7 @@
 
 import asyncio
 from collections.abc import Awaitable, Callable, Coroutine
+from datetime import datetime
 from functools import wraps
 import logging
 import math
@@ -34,6 +35,7 @@ from homeassistant.helpers.trigger import PluggableAction
 from homeassistant.util import dt as dt_util
 
 from .browse_media import (
+    ThumbnailUrlGetter,
     _library_id,
     _season_ids,
     build_item_response,
@@ -42,7 +44,7 @@ from .browse_media import (
     library_payload,
     media_source_content_filter,
 )
-from .connection import KodiConfigEntry, _error_text
+from .connection import KodiConfigEntry, KodiConnectionManager, _error_text
 from .const import DOMAIN, EVENT_TURN_OFF, EVENT_TURN_ON
 from .device_trigger import async_get_turn_on_trigger
 from .entity import kodi_device_info
@@ -190,21 +192,21 @@ class KodiEntity(MediaPlayerEntity):
         | MediaPlayerEntityFeature.VOLUME_STEP
     )
 
-    def __init__(self, manager, name, uid):
+    def __init__(self, manager: KodiConnectionManager, name: str, uid: str) -> None:
         """Initialize the Kodi entity."""
         self._manager = manager
         self._connection = manager.connection
         self._kodi = manager.kodi
         self._attr_unique_id = uid
         self._name = name
-        self._device_id = None
+        self._device_id: str | None = None
         self._state_generation = 0
-        self._players = None
-        self._properties = {}
-        self._item = {}
-        self._app_properties = {}
-        self._media_position_updated_at = None
-        self._media_position = None
+        self._players: list[dict[str, Any]] | None = None
+        self._properties: dict[str, Any] = {}
+        self._item: dict[str, Any] = {}
+        self._app_properties: dict[str, Any] = {}
+        self._media_position_updated_at: datetime | None = None
+        self._media_position: dict[str, int] | None = None
         self._turn_on_action = PluggableAction(self.async_write_ha_state)
         # Actions run in parallel here, a playlist must not mix two of them
         self._playlist_lock = asyncio.Lock()
@@ -222,7 +224,7 @@ class KodiEntity(MediaPlayerEntity):
             return self._name
         return device.name_by_user or self._name
 
-    def _reset_state(self, players=None):
+    def _reset_state(self, players: list[dict[str, Any]] | None = None) -> None:
         self._state_generation += 1
         self._players = players
         self._properties = {}
@@ -232,21 +234,21 @@ class KodiEntity(MediaPlayerEntity):
         self._media_position = None
 
     @property
-    def _kodi_is_off(self):
+    def _kodi_is_off(self) -> bool:
         return self._players is None
 
     @property
-    def _no_active_players(self):
+    def _no_active_players(self) -> bool:
         return not self._players
 
     @callback
-    def async_on_speed_event(self, sender, data):
+    def async_on_speed_event(self, sender: str, data: dict[str, Any]) -> None:
         """Handle player changes between playing and paused."""
         self._properties["speed"] = data["player"]["speed"]
         self._async_request_refresh()
 
     @callback
-    def async_on_stop(self, sender, data):
+    def async_on_stop(self, sender: str, data: dict[str, Any]) -> None:
         """Handle the stop of the player playback."""
         # Prevent stop notifications which are sent after quit notification
         if self._manager.version is None:
@@ -258,14 +260,14 @@ class KodiEntity(MediaPlayerEntity):
         self.async_write_ha_state()
 
     @callback
-    def async_on_volume_changed(self, sender, data):
+    def async_on_volume_changed(self, sender: str, data: dict[str, Any]) -> None:
         """Handle the volume changes."""
         self._app_properties["volume"] = data["volume"]
         self._app_properties["muted"] = data["muted"]
         self.async_write_ha_state()
 
     @callback
-    def async_on_key_press(self, sender, data):
+    def async_on_key_press(self, sender: str, data: dict[str, Any]) -> None:
         """Handle a incoming key press notification."""
         self.hass.bus.async_fire(
             f"{DOMAIN}_keypress",
@@ -445,7 +447,6 @@ class KodiEntity(MediaPlayerEntity):
             [
                 "title",
                 "file",
-                "uniqueid",
                 "thumbnail",
                 "art",
                 "artist",
@@ -476,31 +477,34 @@ class KodiEntity(MediaPlayerEntity):
 
     @property
     @override
-    def is_volume_muted(self):
+    def is_volume_muted(self) -> bool | None:
         """Boolean if volume is currently muted."""
         return self._app_properties.get("muted")
 
     @property
     @override
-    def media_content_id(self):
+    def media_content_id(self) -> str | None:
         """Content ID of current playing media."""
-        return self._item.get("uniqueid", None)
+        # Kodi only sends an ID for an item of its library or PVR
+        if (item_id := self._item.get("id")) is None:
+            return None
+        return str(item_id)
 
     @property
     @override
-    def media_content_type(self):
+    def media_content_type(self) -> MediaType | str | None:
         """Content type of current playing media.
 
         If the media type cannot be detected, the player type is used.
         """
-        item_type = MEDIA_TYPES.get(self._item.get("type"))
+        item_type = MEDIA_TYPES.get(self._item.get("type", ""))
         if (item_type is None or item_type == "channel") and self._players:
             return MEDIA_TYPES.get(self._players[0]["type"])
         return item_type
 
     @property
     @override
-    def media_duration(self):
+    def media_duration(self) -> int | None:
         """Duration of current playing media in seconds."""
         if self._properties.get("live"):
             return None
@@ -508,30 +512,32 @@ class KodiEntity(MediaPlayerEntity):
         if (total_time := self._properties.get("totaltime")) is None:
             return None
 
-        return (
+        duration: int = (
             total_time["hours"] * 3600
             + total_time["minutes"] * 60
             + total_time["seconds"]
         )
+        return duration
 
     @property
     @override
-    def media_position(self):
+    def media_position(self) -> int | None:
         """Position of current playing media in seconds."""
         if (time := self._properties.get("time")) is None:
             return None
 
-        return time["hours"] * 3600 + time["minutes"] * 60 + time["seconds"]
+        position: int = time["hours"] * 3600 + time["minutes"] * 60 + time["seconds"]
+        return position
 
     @property
     @override
-    def media_position_updated_at(self):
+    def media_position_updated_at(self) -> datetime | None:
         """Last valid time of media position."""
         return self._media_position_updated_at
 
     @property
     @override
-    def media_image_url(self):
+    def media_image_url(self) -> str | None:
         """Image url of current playing media."""
         if url := self._kodi.thumbnail_url(self._item.get("thumbnail")):
             return url
@@ -545,7 +551,7 @@ class KodiEntity(MediaPlayerEntity):
 
     @property
     @override
-    def media_title(self):
+    def media_title(self) -> str | None:
         """Title of current playing media."""
         # find a string we can use as a title
         item = self._item
@@ -553,51 +559,53 @@ class KodiEntity(MediaPlayerEntity):
 
     @property
     @override
-    def media_series_title(self):
+    def media_series_title(self) -> str | None:
         """Title of series of current playing media, TV show only."""
         # Kodi reports an empty string when the item has none
         return self._item.get("showtitle") or None
 
     @property
     @override
-    def media_season(self):
+    def media_season(self) -> str | None:
         """Season of current playing media, TV show only."""
         # Kodi reports a negative number (-1) when the item has none
         if (season := self._item.get("season", -1)) < 0:
             return None
-        return season
+        return str(season)
 
     @property
     @override
-    def media_episode(self):
+    def media_episode(self) -> str | None:
         """Episode of current playing media, TV show only."""
         # Kodi reports a negative number (-1) when the item has none
         if (episode := self._item.get("episode", -1)) < 0:
             return None
-        return episode
+        return str(episode)
 
     @property
     @override
-    def media_album_name(self):
+    def media_album_name(self) -> str | None:
         """Album name of current playing media, music track only."""
         # Kodi reports an empty string when the item has none
         return self._item.get("album") or None
 
     @property
     @override
-    def media_artist(self):
+    def media_artist(self) -> str | None:
         """Artist of current playing media, music track only."""
         if artists := self._item.get("artist"):
-            return artists[0]
+            artist: str = artists[0]
+            return artist
 
         return None
 
     @property
     @override
-    def media_album_artist(self):
+    def media_album_artist(self) -> str | None:
         """Album artist of current playing media, music track only."""
         if artists := self._item.get("albumartist"):
-            return artists[0]
+            album_artist: str = artists[0]
+            return album_artist
 
         return None
 
@@ -833,7 +841,7 @@ class KodiEntity(MediaPlayerEntity):
         """Clear default playlist (i.e. playlistid=0)."""
         await self._kodi.clear_playlist()
 
-    async def async_add_to_playlist(self, media_type, media_id):
+    async def async_add_to_playlist(self, media_type: str, media_id: int) -> None:
         """Add media item to default playlist (i.e. playlistid=0)."""
         if media_type == MediaType.ARTIST:
             await self._kodi.add_artist_to_playlist(int(media_id))
@@ -844,8 +852,12 @@ class KodiEntity(MediaPlayerEntity):
 
     @cmd
     async def async_add_media_to_playlist(
-        self, media_type, media_id=None, media_name=None, artist_name=""
-    ):
+        self,
+        media_type: str,
+        media_id: str | int | None = None,
+        media_name: str | None = None,
+        artist_name: str = "",
+    ) -> None:
         """Add a media to default playlist.
 
         First the media type must be selected, then
@@ -873,7 +885,7 @@ class KodiEntity(MediaPlayerEntity):
         else:
             raise _validation_error("invalid_media_type", media_type=media_type)
 
-    async def _async_add_all_albums(self, artist_name):
+    async def _async_add_all_albums(self, artist_name: str) -> None:
         """Add all albums of an artist to default playlist (i.e. playlistid=0).
 
         The artist is specified in terms of name.
@@ -890,15 +902,16 @@ class KodiEntity(MediaPlayerEntity):
         for alb in albums["albums"]:
             await self._kodi.add_album_to_playlist(int(alb["albumid"]))
 
-    async def _async_find_artist(self, artist_name):
+    async def _async_find_artist(self, artist_name: str) -> int:
         """Find artist by name."""
         artists = (await self._kodi.get_artists()).get("artists", [])
         index = self._find(artist_name, [a["artist"] for a in artists])
         if index is None:
             raise _validation_error("artist_not_found", artist_name=artist_name)
-        return artists[index]["artistid"]
+        artist_id: int = artists[index]["artistid"]
+        return artist_id
 
-    async def _async_find_song(self, song_name, artist_name=""):
+    async def _async_find_song(self, song_name: str, artist_name: str = "") -> int:
         """Find song by name and optionally artist name."""
         artist_id = None
         if artist_name:
@@ -908,9 +921,10 @@ class KodiEntity(MediaPlayerEntity):
         index = self._find(song_name, [a["label"] for a in songs])
         if index is None:
             raise _validation_error("song_not_found", media_name=song_name)
-        return songs[index]["songid"]
+        song_id: int = songs[index]["songid"]
+        return song_id
 
-    async def _async_find_album(self, album_name, artist_name=""):
+    async def _async_find_album(self, album_name: str, artist_name: str = "") -> int:
         """Find album by name and optionally artist name."""
         artist_id = None
         if artist_name:
@@ -920,7 +934,8 @@ class KodiEntity(MediaPlayerEntity):
         index = self._find(album_name, [a["label"] for a in albums])
         if index is None:
             raise _validation_error("album_not_found", media_name=album_name)
-        return albums[index]["albumid"]
+        album_id: int = albums[index]["albumid"]
+        return album_id
 
     @staticmethod
     def _find(key_word: str, words: list[str]) -> int | None:
@@ -938,16 +953,16 @@ class KodiEntity(MediaPlayerEntity):
                 best_rate = rate
         return best_index
 
-    def _thumbnail_url_getter(self):
+    def _thumbnail_url_getter(self) -> ThumbnailUrlGetter:
         """Return the image URL getter of browse and search for this request."""
         is_internal = is_internal_request(self.hass)
 
         async def _get_thumbnail_url(
-            media_content_type,
-            media_content_id,
-            media_image_id=None,
-            thumbnail_url=None,
-        ):
+            media_content_type: str,
+            media_content_id: str,
+            media_image_id: str | None = None,
+            thumbnail_url: str | None = None,
+        ) -> str | None:
             if is_internal:
                 return self._kodi.thumbnail_url(thumbnail_url)
 

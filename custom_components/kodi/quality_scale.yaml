@@ -73,6 +73,4 @@ rules:
   # Platinum
   async-dependency: done
   inject-websession: done
-  strict-typing:
-    status: todo
-    comment: The integration is not fully typed and not in .strict-typing, and pykodi does not ship a py.typed file.
+  strict-typing: done
