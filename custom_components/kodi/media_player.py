@@ -9,7 +9,7 @@ import math
 import re
 from typing import Any, Concatenate, override
 
-from pykodi import ProtocolError, TransportError
+from pykodi import ProtocolError, TransportError, is_error_response
 
 from homeassistant.components import media_source
 from homeassistant.components.media_player import (
@@ -809,8 +809,7 @@ class KodiEntity(MediaPlayerEntity):
         try:
             result = await self._kodi.call_method(method, **kwargs)
         except ProtocolError as exc:
-            # Only a reply with an error object raises a ProtocolError with three arguments
-            if len(exc.args) == 3:
+            if is_error_response(exc):
                 self._fire_call_method_result(
                     method, kwargs, exc.args[2]["error"], result_ok=False
                 )

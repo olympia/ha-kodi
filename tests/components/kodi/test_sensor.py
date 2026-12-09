@@ -8,7 +8,7 @@ from typing import Any
 from unittest.mock import MagicMock, patch
 
 from freezegun.api import FrozenDateTimeFactory
-from jsonrpc_base.jsonrpc import ProtocolError, TransportError
+from jsonrpc_base.jsonrpc import TransportError
 from pykodi import CannotConnectError
 import pytest
 from pytest_homeassistant.common import (
@@ -41,7 +41,7 @@ from . import (
     set_playing,
     setup_integration,
 )
-from .util import UUID
+from .util import UUID, kodi_error
 
 ENTITY_ID = "sensor.name_dynamic_range"
 VIDEO_RESOLUTION_ID = "sensor.name_video_resolution"
@@ -344,7 +344,7 @@ async def test_unavailable_while_kodi_is_off(
         ),
         pytest.param(
             "get_stream_info",
-            ProtocolError(-32602, "Invalid params.", {}),
+            kodi_error(-32602, "Invalid params."),
             "Invalid params. (-32602)",
             id="stream_info",
         ),
@@ -624,7 +624,7 @@ async def test_stop_during_refresh_after_reconnect(
     [
         pytest.param(stream_info("hdr10"), "hdr10", id="read"),
         pytest.param(
-            ProtocolError(-32602, "Invalid params.", {}), STATE_UNAVAILABLE, id="failed"
+            kodi_error(-32602, "Invalid params."), STATE_UNAVAILABLE, id="failed"
         ),
     ],
 )

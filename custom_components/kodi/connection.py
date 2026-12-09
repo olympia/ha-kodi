@@ -14,6 +14,7 @@ from pykodi import (
     Kodi,
     ProtocolError,
     TransportError,
+    is_error_response,
 )
 from pykodi.kodi import KodiHTTPConnection, KodiWSConnection
 
@@ -50,7 +51,7 @@ def _error_text(error: BaseException) -> str:
             error = error.args[-1]
         else:
             return str(error.args[0])
-    elif isinstance(error, ProtocolError) and len(error.args) == 3:
+    elif isinstance(error, ProtocolError) and is_error_response(error):
         # An error response from Kodi: code, message and the whole response
         return f"{error.args[1]} ({error.args[0]})"
     return str(error) or type(error).__name__

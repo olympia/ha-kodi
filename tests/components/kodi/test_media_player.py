@@ -87,7 +87,7 @@ from . import (
     set_playing,
     setup_integration,
 )
-from .util import UUID, login_page_error
+from .util import UUID, kodi_error, login_page_error
 
 ENTITY_ID = "media_player.name"
 ATTR_DYNAMIC_RANGE = "dynamic_range"
@@ -3158,7 +3158,7 @@ def refresh_error_records(
             id="transport_cause",
         ),
         pytest.param(
-            ProtocolError(-32602, "Invalid params.", {}),
+            kodi_error(-32602, "Invalid params."),
             "Invalid params. (-32602)",
             id="protocol",
         ),
@@ -3194,7 +3194,7 @@ async def test_polled_refresh_error_is_a_debug_message(
     [
         pytest.param(TransportError("No reply"), "No reply", id="transport"),
         pytest.param(
-            ProtocolError(-32602, "Invalid params.", {}),
+            kodi_error(-32602, "Invalid params."),
             "Invalid params. (-32602)",
             id="protocol",
         ),
@@ -3362,7 +3362,7 @@ ADD_TO_PLAYLIST_KODI_CALLS = [
     [
         pytest.param(TransportError("No reply"), "communication_error", id="transport"),
         pytest.param(
-            ProtocolError(-32602, "Invalid params.", {}), "kodi_error", id="protocol"
+            kodi_error(-32602, "Invalid params."), "kodi_error", id="protocol"
         ),
     ],
 )
@@ -3407,7 +3407,7 @@ async def test_add_to_playlist_fails_between_albums(
     await make_kodi_idle(hass, mock_kodi, freezer)
     mock_kodi.add_album_to_playlist.side_effect = [
         None,
-        ProtocolError(-32602, "Invalid params.", {}),
+        kodi_error(-32602, "Invalid params."),
     ]
 
     with pytest.raises(HomeAssistantError) as exc_info:
@@ -3497,7 +3497,7 @@ async def test_background_add_to_playlist_error_keeps_the_credentials_out_of_the
         pytest.param(
             TransportError("Connection lost"), "communication_error", id="transport"
         ),
-        pytest.param(ProtocolError(-32100, "Failed", {}), "kodi_error", id="protocol"),
+        pytest.param(kodi_error(-32100, "Failed"), "kodi_error", id="protocol"),
     ],
 )
 async def test_command_error_while_idle(
@@ -3532,7 +3532,7 @@ async def test_kodi_error_response_while_kodi_is_off(
     await set_playing(hass, mock_kodi)
     await setup_integration(hass, mock_config_entry)
     await turn_off_by_failed_poll(hass, mock_kodi, freezer)
-    mock_kodi.volume_up.side_effect = ProtocolError(-32100, "Failed", {})
+    mock_kodi.volume_up.side_effect = kodi_error(-32100, "Failed")
 
     with pytest.raises(HomeAssistantError) as exc_info:
         await media_player_action(hass, "volume_up", {})
@@ -4103,7 +4103,7 @@ async def browse_media(
             id="transport",
         ),
         pytest.param(
-            ProtocolError(-32602, "Invalid params.", {}),
+            kodi_error(-32602, "Invalid params."),
             "name returned an error or an invalid response for async_browse_media",
             id="protocol",
         ),
@@ -6889,7 +6889,7 @@ async def test_search_media_rejects_an_empty_query(
     ("error", "translation_key"),
     [
         pytest.param(
-            ProtocolError(-32602, "Invalid params.", {}), "kodi_error", id="protocol"
+            kodi_error(-32602, "Invalid params."), "kodi_error", id="protocol"
         ),
         pytest.param(
             TransportError("Connection lost"), "communication_error", id="transport"
@@ -7042,7 +7042,7 @@ async def test_search_media_asks_every_list_at_once(
     ("error", "translation_key"),
     [
         pytest.param(
-            ProtocolError(-32602, "Invalid params.", {}), "kodi_error", id="protocol"
+            kodi_error(-32602, "Invalid params."), "kodi_error", id="protocol"
         ),
         pytest.param(
             TransportError("Connection lost"), "communication_error", id="transport"

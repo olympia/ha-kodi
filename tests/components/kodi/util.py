@@ -3,7 +3,7 @@
 from ipaddress import ip_address
 
 from aiohttp import ContentTypeError, RequestInfo
-from jsonrpc_base.jsonrpc import TransportError
+from jsonrpc_base.jsonrpc import ProtocolError, TransportError
 from multidict import CIMultiDict, CIMultiDictProxy
 from yarl import URL
 
@@ -148,3 +148,9 @@ def login_page_error() -> TransportError:
             message="Attempt to decode JSON with unexpected mimetype: text/html",
         ),
     )
+
+
+def kodi_error(code: int, message: str) -> ProtocolError:
+    """Return the error jsonrpc-base raises for an error reply of Kodi."""
+    error = {"code": code, "message": message}
+    return ProtocolError(code, message, {"jsonrpc": "2.0", "id": "1", "error": error})

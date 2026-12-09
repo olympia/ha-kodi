@@ -9,7 +9,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 from aiohttp import hdrs, web
 from freezegun.api import FrozenDateTimeFactory
-from pykodi import CannotConnectError, ProtocolError, TransportError
+from pykodi import CannotConnectError, TransportError
 import pytest
 from pytest_aiohttp import AiohttpRawServer
 from pytest_homeassistant.common import (
@@ -42,7 +42,7 @@ from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 
 from . import setup_integration
-from .util import UUID, login_page_error
+from .util import UUID, kodi_error, login_page_error
 
 ENTITY_ID = "notify.name"
 MEDIA_PLAYER_ID = "media_player.name"
@@ -265,7 +265,7 @@ async def test_send_message_rejected(
 ) -> None:
     """Test an error reply of Kodi raises an error and logs its reason."""
     kodi = AsyncMock()
-    kodi.send_notification.side_effect = ProtocolError(-32602, "Invalid params.", {})
+    kodi.send_notification.side_effect = kodi_error(-32602, "Invalid params.")
     await setup_notify(hass, kodi)
 
     with pytest.raises(HomeAssistantError) as err:
@@ -442,7 +442,7 @@ async def test_entity_send_message(
             TransportError("Unable to connect"), "notify_failed", id="transport"
         ),
         pytest.param(
-            ProtocolError(-32602, "Invalid params.", {}),
+            kodi_error(-32602, "Invalid params."),
             "notify_rejected",
             id="protocol",
         ),
