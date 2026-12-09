@@ -9,7 +9,7 @@ import math
 import re
 from typing import Any, Concatenate, override
 
-from pykodi import ProtocolError, TransportError, is_error_response
+from pykodi import ProtocolError, TransportError, is_error_response, is_unauthorized
 
 from homeassistant.components import media_source
 from homeassistant.components.media_player import (
@@ -390,7 +390,8 @@ class KodiEntity(MediaPlayerEntity):
         except (TransportError, ProtocolError) as error:
             if not self._connection.can_subscribe:
                 self._manager.async_log_unavailable(error)
-                self._manager.async_check_credentials()
+                if isinstance(error, TransportError) and is_unauthorized(error):
+                    self._manager.async_start_reauth()
                 self._poll_failed = True
                 self._reset_state()
             # The outage is logged once, not for each failed refresh

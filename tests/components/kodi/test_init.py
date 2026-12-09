@@ -34,9 +34,10 @@ from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 
 from . import setup_integration
-from .util import UUID, MockConnection
+from .util import UUID, MockConnection, http_error, kodi_error
 
 WATCHDOG_INTERVAL = timedelta(seconds=10)
+POLL_INTERVAL = timedelta(seconds=10)
 DEPRECATED_ATTRIBUTE_ISSUE = "deprecated_dynamic_range_attribute"
 CREDENTIAL_CHECK_INTERVAL = timedelta(minutes=1)
 
@@ -470,34 +471,57 @@ def reauth_flows(hass: HomeAssistant, entry: MockConfigEntry) -> list[ConfigFlow
         pytest.param(None, True, False, id="accepted"),
     ],
 )
-@pytest.mark.parametrize(
-    "poll_error",
-    [
-        pytest.param(TransportError("Timeout"), id="poll_transport_error"),
-        pytest.param(ProtocolError(-32603, "Internal error"), id="poll_protocol_error"),
-    ],
-)
-@pytest.mark.usefixtures("mock_connection")
-async def test_failed_poll_checks_credentials(
+@websocket
+@pytest.mark.usefixtures("mock_connection", "mock_kodi")
+async def test_watchdog_check_starts_reauth_only_for_rejected_credentials(
     hass: HomeAssistant,
     mock_config_entry: MockConfigEntry,
-    mock_kodi: MagicMock,
     mock_http_kodi: MagicMock,
     freezer: FrozenDateTimeFactory,
     side_effect: type[Exception] | Exception | None,
     return_value: bool | None,
     reauth: bool,
-    poll_error: Exception,
 ) -> None:
-    """Test a failed poll starts reauthentication only for rejected credentials."""
+    """Test the check of the watchdog starts reauthentication only for rejected credentials."""
     await setup_integration(hass, mock_config_entry)
-    mock_kodi.get_players.side_effect = poll_error
     mock_http_kodi.ping.side_effect = side_effect
     mock_http_kodi.ping.return_value = return_value
 
     await advance_time(hass, freezer, CREDENTIAL_CHECK_INTERVAL)
 
     assert mock_http_kodi.ping.await_count == 2
+    assert bool(reauth_flows(hass, mock_config_entry)) is reauth
+    assert mock_config_entry.state is ConfigEntryState.LOADED
+
+
+@pytest.mark.parametrize(
+    ("poll_error", "reauth"),
+    [
+        pytest.param(http_error(401, "Unauthorized"), True, id="unauthorized"),
+        pytest.param(
+            http_error(500, "Internal Server Error"), False, id="server_error"
+        ),
+        pytest.param(TransportError("Timeout"), False, id="transport_error"),
+        pytest.param(kodi_error(-32603, "Internal error"), False, id="kodi_error"),
+    ],
+)
+@pytest.mark.usefixtures("mock_connection")
+async def test_failed_poll_starts_reauth_only_when_kodi_rejects_the_login(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_kodi: MagicMock,
+    mock_http_kodi: MagicMock,
+    freezer: FrozenDateTimeFactory,
+    poll_error: Exception,
+    reauth: bool,
+) -> None:
+    """Test a failed poll starts reauthentication only for a 401, without a ping."""
+    await setup_integration(hass, mock_config_entry)
+    mock_kodi.get_players.side_effect = poll_error
+
+    await advance_time(hass, freezer, CREDENTIAL_CHECK_INTERVAL)
+
+    assert mock_http_kodi.ping.await_count == 1
     assert bool(reauth_flows(hass, mock_config_entry)) is reauth
     assert mock_config_entry.state is ConfigEntryState.LOADED
 
@@ -510,7 +534,7 @@ async def test_successful_poll_does_not_check_credentials(
     mock_http_kodi: MagicMock,
     freezer: FrozenDateTimeFactory,
 ) -> None:
-    """Test only a failed poll checks the credentials."""
+    """Test a successful poll does not ping Kodi."""
     await setup_integration(hass, mock_config_entry)
 
     await advance_time(hass, freezer, CREDENTIAL_CHECK_INTERVAL)
@@ -519,17 +543,16 @@ async def test_successful_poll_does_not_check_credentials(
     assert mock_http_kodi.ping.await_count == 1
 
 
-@pytest.mark.usefixtures("mock_connection")
+@websocket
+@pytest.mark.usefixtures("mock_connection", "mock_kodi")
 async def test_credential_check_at_most_once_a_minute(
     hass: HomeAssistant,
     mock_config_entry: MockConfigEntry,
-    mock_kodi: MagicMock,
     mock_http_kodi: MagicMock,
     freezer: FrozenDateTimeFactory,
 ) -> None:
-    """Test failed polls check the credentials once a minute after the setup."""
+    """Test the watchdog checks the credentials once a minute after the setup."""
     await setup_integration(hass, mock_config_entry)
-    mock_kodi.get_players.side_effect = TransportError("Timeout")
     mock_http_kodi.ping.side_effect = CannotConnectError("Timeout")
 
     await advance_time(hass, freezer, timedelta(seconds=50))
@@ -542,17 +565,16 @@ async def test_credential_check_at_most_once_a_minute(
     assert mock_http_kodi.ping.await_count == 3
 
 
-@pytest.mark.usefixtures("mock_connection")
+@websocket
+@pytest.mark.usefixtures("mock_connection", "mock_kodi")
 async def test_credential_check_runs_once_at_a_time(
     hass: HomeAssistant,
     mock_config_entry: MockConfigEntry,
-    mock_kodi: MagicMock,
     mock_http_kodi: MagicMock,
     freezer: FrozenDateTimeFactory,
 ) -> None:
-    """Test a failed poll does not start a check while one is pending."""
+    """Test the watchdog does not start a check while one is pending."""
     await setup_integration(hass, mock_config_entry)
-    mock_kodi.get_players.side_effect = TransportError("Timeout")
     pinging = asyncio.Event()
     release = asyncio.Event()
 
@@ -584,22 +606,20 @@ async def test_reauth_starts_again_after_abort(
     mock_http_kodi: MagicMock,
     freezer: FrozenDateTimeFactory,
 ) -> None:
-    """Test rejected credentials start one reauth flow at a time, also after an abort."""
+    """Test rejected polls start one reauth flow at a time, also after an abort."""
     await setup_integration(hass, mock_config_entry)
-    mock_kodi.get_players.side_effect = TransportError("HTTP 401")
-    mock_http_kodi.ping.side_effect = InvalidAuthError
-    await advance_time(hass, freezer, CREDENTIAL_CHECK_INTERVAL)
+    mock_kodi.get_players.side_effect = http_error(401, "Unauthorized")
+    await advance_time(hass, freezer, POLL_INTERVAL)
     flow = reauth_flows(hass, mock_config_entry)[0]
 
-    await advance_time(hass, freezer, CREDENTIAL_CHECK_INTERVAL)
-    assert mock_http_kodi.ping.await_count == 3
+    await advance_time(hass, freezer, POLL_INTERVAL)
     assert reauth_flows(hass, mock_config_entry) == [flow]
 
     hass.config_entries.flow.async_abort(flow["flow_id"])
-    await advance_time(hass, freezer, CREDENTIAL_CHECK_INTERVAL)
+    await advance_time(hass, freezer, POLL_INTERVAL)
 
-    assert mock_http_kodi.ping.await_count == 4
     assert len(reauth_flows(hass, mock_config_entry)) == 1
+    assert mock_http_kodi.ping.await_count == 1
 
 
 @pytest.mark.parametrize(
@@ -616,18 +636,17 @@ async def test_reauth_starts_again_after_abort(
         pytest.param(lambda hass, entry: hass.async_stop(), id="stop"),
     ],
 )
-@pytest.mark.usefixtures("mock_connection")
+@websocket
+@pytest.mark.usefixtures("mock_connection", "mock_kodi")
 async def test_pending_check_does_not_start_reauth_after_unload(
     hass: HomeAssistant,
     mock_config_entry: MockConfigEntry,
-    mock_kodi: MagicMock,
     mock_http_kodi: MagicMock,
     freezer: FrozenDateTimeFactory,
     stop: Callable[[HomeAssistant, MockConfigEntry], Awaitable[Any]],
 ) -> None:
     """Test a check of the old load that is still pending starts nothing."""
     await setup_integration(hass, mock_config_entry)
-    mock_kodi.get_players.side_effect = TransportError("HTTP 401")
     pinging = asyncio.Event()
     release = asyncio.Event()
 
@@ -659,17 +678,16 @@ async def test_pending_check_does_not_start_reauth_after_unload(
     assert not reauth_flows(hass, mock_config_entry)
 
 
-@pytest.mark.usefixtures("mock_connection")
+@websocket
+@pytest.mark.usefixtures("mock_connection", "mock_kodi")
 async def test_check_finishing_during_unload_does_not_start_reauth(
     hass: HomeAssistant,
     mock_config_entry: MockConfigEntry,
-    mock_kodi: MagicMock,
     mock_http_kodi: MagicMock,
     freezer: FrozenDateTimeFactory,
 ) -> None:
     """Test a check that fails the login while the entry unloads starts nothing."""
     await setup_integration(hass, mock_config_entry)
-    mock_kodi.get_players.side_effect = TransportError("HTTP 401")
     pinging = asyncio.Event()
     release = asyncio.Event()
     finished = asyncio.Event()
@@ -699,6 +717,51 @@ async def test_check_finishing_during_unload_does_not_start_reauth(
         hass.config_entries,
         "async_unload_platforms",
         side_effect=unload_platforms_after_check,
+    ):
+        assert await hass.config_entries.async_unload(mock_config_entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert not reauth_flows(hass, mock_config_entry)
+
+
+@pytest.mark.usefixtures("mock_connection")
+async def test_rejected_poll_finishing_during_unload_does_not_start_reauth(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_kodi: MagicMock,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Test a poll that Kodi rejects with 401 while the entry unloads starts nothing."""
+    await setup_integration(hass, mock_config_entry)
+    polling = asyncio.Event()
+    release = asyncio.Event()
+    finished = asyncio.Event()
+
+    async def get_players() -> list[dict[str, Any]]:
+        polling.set()
+        try:
+            await release.wait()
+            raise http_error(401, "Unauthorized")
+        finally:
+            finished.set()
+
+    mock_kodi.get_players.side_effect = get_players
+    freezer.tick(POLL_INTERVAL)
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert polling.is_set()
+
+    unload_platforms = hass.config_entries.async_unload_platforms
+
+    async def unload_platforms_after_poll(*args: Any) -> bool:
+        release.set()
+        await finished.wait()
+        return await unload_platforms(*args)
+
+    with patch.object(
+        hass.config_entries,
+        "async_unload_platforms",
+        side_effect=unload_platforms_after_poll,
     ):
         assert await hass.config_entries.async_unload(mock_config_entry.entry_id)
     await hass.async_block_till_done()

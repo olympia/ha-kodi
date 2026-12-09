@@ -3,7 +3,7 @@
 from ipaddress import ip_address
 
 from aiohttp import ContentTypeError, RequestInfo
-from jsonrpc_base.jsonrpc import ProtocolError, TransportError
+from jsonrpc_base.jsonrpc import ProtocolError, Request, TransportError
 from multidict import CIMultiDict, CIMultiDictProxy
 from yarl import URL
 
@@ -154,3 +154,8 @@ def kodi_error(code: int, message: str) -> ProtocolError:
     """Return the error jsonrpc-base raises for an error reply of Kodi."""
     error = {"code": code, "message": message}
     return ProtocolError(code, message, {"jsonrpc": "2.0", "id": "1", "error": error})
+
+
+def http_error(status: int, reason: str) -> TransportError:
+    """Return the error jsonrpc-async raises for a poll reply that is not 200 OK."""
+    return TransportError(f"HTTP {status} {reason}", Request("Player.GetActivePlayers"))

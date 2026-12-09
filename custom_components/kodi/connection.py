@@ -150,10 +150,13 @@ class KodiConnectionManager:
         )
 
     async def _async_check_credentials(self) -> None:
-        if (
-            await self.async_credentials_rejected()
-            and self.entry.state is ConfigEntryState.LOADED
-        ):
+        if await self.async_credentials_rejected():
+            self.async_start_reauth()
+
+    @callback
+    def async_start_reauth(self) -> None:
+        """Ask for new credentials while the entry is loaded."""
+        if self.entry.state is ConfigEntryState.LOADED:
             self.entry.async_start_reauth(self.hass)
 
     @callback
