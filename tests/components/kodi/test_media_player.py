@@ -5698,6 +5698,7 @@ LIBRARY_FOLDERS = [
     ("Movies", MediaType.MOVIE, ""),
     ("TV shows", MediaType.TVSHOW, ""),
     ("Channels", MediaType.CHANNEL, ""),
+    ("Radio", MediaType.CHANNEL, "radio"),
 ]
 MEDIA_SOURCE_ID = "media-source://media_source/local/."
 
@@ -6203,6 +6204,28 @@ async def test_browse_media_media_source(
             [("Example TV - Example News", MediaType.CHANNEL, "5", True, False)],
             id="channels",
         ),
+        pytest.param(
+            MediaType.CHANNEL,
+            "radio",
+            {
+                "get_channels": kodi_list(
+                    "channels",
+                    ["channelid"],
+                    [
+                        {
+                            "channelid": 7,
+                            "label": "Example Radio",
+                            "thumbnail": "",
+                            "channeltype": "radio",
+                            "channel": "Example Radio",
+                        }
+                    ],
+                )
+            },
+            "Radio",
+            [("Example Radio", MediaType.CHANNEL, "7", True, False)],
+            id="radio",
+        ),
     ],
 )
 async def test_browse_media_library_lists(
@@ -6235,6 +6258,38 @@ async def test_browse_media_library_lists(
         )
         for child in result["children"]
     ] == children
+
+
+@pytest.mark.usefixtures("mock_connection")
+@pytest.mark.parametrize(
+    ("media_id", "group"),
+    [
+        pytest.param("", "alltv", id="tv"),
+        pytest.param("radio", "allradio", id="radio"),
+    ],
+)
+async def test_browse_channel_folder(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_kodi: MagicMock,
+    media_id: str,
+    group: str,
+) -> None:
+    """Test a channel folder lists its group of channels and does not play."""
+    mock_kodi.get_channels.side_effect = kodi_list("channels", ["channelid"], [])
+    await setup_integration(hass, mock_config_entry)
+
+    result = await browse_media_action(
+        hass,
+        {ATTR_MEDIA_CONTENT_TYPE: MediaType.CHANNEL, ATTR_MEDIA_CONTENT_ID: media_id},
+    )
+
+    assert result["can_play"] is False
+    assert result["children"] == []
+    mock_kodi.get_channels.assert_awaited_once_with(
+        channel_group_id=group,
+        properties=["thumbnail", "channeltype", "channel", "broadcastnow"],
+    )
 
 
 @pytest.mark.usefixtures("mock_connection", "mock_kodi")

@@ -19,6 +19,8 @@ from homeassistant.exceptions import HomeAssistantError
 
 from .const import DOMAIN
 
+RADIO_CHANNELS = "radio"
+
 PLAYABLE_MEDIA_TYPES = [
     MediaType.ALBUM,
     MediaType.ARTIST,
@@ -156,7 +158,7 @@ async def item_payload(
         # possible content types: album, artist, movie, library_music, tvshow, channel
         media_class = MediaClass.DIRECTORY
         media_content_type = item["type"]
-        media_content_id = ""
+        media_content_id = item.get("folder_id", "")
         can_play = False
         can_expand = True
 
@@ -215,24 +217,24 @@ async def library_payload(hass: HomeAssistant) -> BrowseMedia:
     )
 
     library = {
-        "library_music": "Music",
-        MediaType.MOVIE: "Movies",
-        MediaType.TVSHOW: "TV shows",
-        MediaType.CHANNEL: "Channels",
+        ("library_music", ""): "Music",
+        (MediaType.MOVIE, ""): "Movies",
+        (MediaType.TVSHOW, ""): "TV shows",
+        (MediaType.CHANNEL, ""): "Channels",
+        (MediaType.CHANNEL, RADIO_CHANNELS): "Radio",
     }
 
     library_info.children = await asyncio.gather(
         *(
             item_payload(
                 {
-                    "label": item["label"],
-                    "type": item["type"],
-                    "uri": item["type"],
+                    "label": name,
+                    "type": type_,
+                    "uri": type_,
+                    "folder_id": folder_id,
                 },
             )
-            for item in [
-                {"label": name, "type": type_} for type_, name in library.items()
-            ]
+            for (type_, folder_id), name in library.items()
         )
     )
 
@@ -405,16 +407,17 @@ async def get_media_info(
             title = f"Season {season_id}"
 
     elif search_type == MediaType.CHANNEL:
-        if search_id:
+        if search_id and search_id != RADIO_CHANNELS:
             # A channel is not a folder, so only its ID is checked
             _library_id(search_id)
         else:
+            radio = search_id == RADIO_CHANNELS
             channels = await media_library.get_channels(
-                channel_group_id="alltv",
+                channel_group_id="allradio" if radio else "alltv",
                 properties=["thumbnail", "channeltype", "channel", "broadcastnow"],
             )
             media = channels.get("channels")
-            title = "Channels"
+            title = "Radio" if radio else "Channels"
 
     return image, title, media
 
