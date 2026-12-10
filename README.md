@@ -42,6 +42,19 @@ It is the Kodi integration of the Home Assistant Core dev branch with:
   ```
 
   Over WebSocket it is unavailable while Kodi is off or cannot be reached. Without WebSocket it stays available, and a send to a Kodi that is off fails with an error. The notify platform in YAML stays as it is, with its icon and display time.
+- a `kodi.send_message` action for the notify entity, which also takes an icon and a display time. The icon is `info`, `warning`, `error` or the path of an image that Kodi itself can open, the default is `info`. The duration is at least 1.5 seconds, the default is 10 seconds:
+
+  ```yaml
+  action: kodi.send_message
+  target:
+    entity_id: notify.living_room
+  data:
+    title: Doorbell
+    message: Someone is at the door
+    icon: warning
+    duration:
+      seconds: 5
+  ```
 - the `media_season` and `media_episode` attributes of the media player are text, like `"3"`, the type Home Assistant gives them, where they used to be numbers. A template that compares them to a number has to compare them to text or convert them with `int`.
 - the `media_content_id` attribute of the media player is the ID Kodi reports for the playing item of its library or PVR, as text, like `"42"`. For a movie, an episode, a song or a TV or radio channel this is the ID the media browser uses. A file that holds more than one episode can report the ID of another episode of the same file. It used to be the scraper IDs of a movie or episode, like `{"imdb": "tt0000001"}`, or the unique ID of a channel, so a template that reads the IMDb ID from it no longer works. A file outside the library has no content ID.
 - the `dynamic_range` attribute of the media player is deprecated. A repair issue asks you to move your automations, scripts and templates to the sensor, because the attribute will be removed in June 2027, with Home Assistant 2027.6.

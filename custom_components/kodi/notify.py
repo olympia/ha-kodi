@@ -1,5 +1,6 @@
 """Kodi notifications."""
 
+from datetime import timedelta
 import logging
 from typing import Any, override
 
@@ -42,6 +43,7 @@ DEFAULT_PROXY_SSL = False
 DEFAULT_TIMEOUT = 5
 DEFAULT_ICON = "info"
 DEFAULT_DISPLAYTIME = 10000
+DEFAULT_DURATION = timedelta(milliseconds=DEFAULT_DISPLAYTIME)
 # The JSON-RPC schema of GUI.ShowNotification rejects a shorter display time
 MIN_DISPLAYTIME = 1500
 
@@ -144,6 +146,23 @@ class KodiNotifyEntity(NotifyEntity):
             DEFAULT_ICON,
             DEFAULT_DISPLAYTIME,
         )
+
+    async def async_send_notification(
+        self,
+        message: str,
+        title: str = ATTR_TITLE_DEFAULT,
+        icon: str = DEFAULT_ICON,
+        duration: timedelta = DEFAULT_DURATION,
+    ) -> None:
+        """Show the notification on Kodi with an icon and a display time."""
+        await _async_send(
+            self._manager.kodi,
+            title,
+            message,
+            icon,
+            _displaytime(duration // timedelta(milliseconds=1)),
+        )
+        self._async_record_notification()
 
 
 async def async_get_service(

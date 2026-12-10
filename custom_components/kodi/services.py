@@ -5,6 +5,7 @@ from enum import StrEnum
 import probatio
 
 from homeassistant.components.media_player import DOMAIN as MEDIA_PLAYER_DOMAIN
+from homeassistant.components.notify import DOMAIN as NOTIFY_DOMAIN
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import config_validation as cv, service
 from homeassistant.helpers.typing import VolDictType
@@ -17,6 +18,7 @@ class KodiService(StrEnum):
 
     ADD_TO_PLAYLIST = "add_to_playlist"
     CALL_METHOD = "call_method"
+    SEND_MESSAGE = "send_message"
 
 
 class KodiServiceArgument(StrEnum):
@@ -27,6 +29,10 @@ class KodiServiceArgument(StrEnum):
     MEDIA_NAME = "media_name"
     ARTIST_NAME = "artist_name"
     METHOD = "method"
+    MESSAGE = "message"
+    TITLE = "title"
+    ICON = "icon"
+    DURATION = "duration"
 
 
 KODI_ADD_MEDIA_SCHEMA: VolDictType = {
@@ -40,6 +46,13 @@ KODI_CALL_METHOD_SCHEMA = cv.make_entity_service_schema(
     {probatio.Required(KodiServiceArgument.METHOD): cv.string},
     extra=probatio.ALLOW_EXTRA,
 )
+
+KODI_SEND_MESSAGE_SCHEMA: VolDictType = {
+    probatio.Required(KodiServiceArgument.MESSAGE): cv.string,
+    probatio.Optional(KodiServiceArgument.TITLE): cv.string,
+    probatio.Optional(KodiServiceArgument.ICON): cv.string,
+    probatio.Optional(KodiServiceArgument.DURATION): cv.positive_time_period,
+}
 
 
 @callback
@@ -60,4 +73,12 @@ def async_setup_services(hass: HomeAssistant) -> None:
         entity_domain=MEDIA_PLAYER_DOMAIN,
         schema=KODI_CALL_METHOD_SCHEMA,
         func="async_call_method",
+    )
+    service.async_register_platform_entity_service(
+        hass,
+        DOMAIN,
+        KodiService.SEND_MESSAGE,
+        entity_domain=NOTIFY_DOMAIN,
+        schema=KODI_SEND_MESSAGE_SCHEMA,
+        func="async_send_notification",
     )

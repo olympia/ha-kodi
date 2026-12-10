@@ -10,12 +10,18 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 from aiohttp import hdrs, web
 from freezegun.api import FrozenDateTimeFactory
+import probatio
 from pykodi import CannotConnectError, TransportError
 import pytest
 from pytest_aiohttp import AiohttpRawServer
 from pytest_homeassistant.common import (
     MockConfigEntry,
+    MockModule,
     async_fire_time_changed,
+    mock_config_flow,
+    mock_integration,
+    mock_platform,
+    setup_test_component_platform,
     snapshot_platform,
 )
 from syrupy.assertion import SnapshotAssertion
@@ -28,7 +34,9 @@ from homeassistant.components.notify import (
     ATTR_TITLE,
     DOMAIN as NOTIFY_DOMAIN,
     SERVICE_SEND_MESSAGE,
+    NotifyEntity,
 )
+from homeassistant.config_entries import ConfigEntry, ConfigFlow
 from homeassistant.const import (
     ATTR_ENTITY_ID,
     STATE_UNAVAILABLE,
@@ -468,6 +476,215 @@ async def test_entity_send_message_error(
     assert err.value.translation_key == translation_key
     assert err.value.__cause__ is error
     assert hass.states.get(ENTITY_ID).state == STATE_UNKNOWN
+
+
+async def send_notification(hass: HomeAssistant, **data: Any) -> None:
+    """Send a message with the send_message action of Kodi."""
+    await hass.services.async_call(
+        DOMAIN,
+        "send_message",
+        {ATTR_ENTITY_ID: ENTITY_ID, ATTR_MESSAGE: "Hello", **data},
+        blocking=True,
+    )
+
+
+@pytest.mark.usefixtures("mock_connection")
+@pytest.mark.parametrize(
+    ("data", "sent"),
+    [
+        pytest.param({}, ("Home Assistant", "info", 10000), id="defaults"),
+        pytest.param(
+            {ATTR_TITLE: "Doorbell", "icon": "warning", "duration": {"seconds": 3}},
+            ("Doorbell", "warning", 3000),
+            id="all_fields",
+        ),
+        pytest.param(
+            {"icon": "special://home/media/bell.png"},
+            ("Home Assistant", "special://home/media/bell.png", 10000),
+            id="image_path",
+        ),
+        pytest.param(
+            {"duration": "00:00:01.5"}, ("Home Assistant", "info", 1500), id="minimum"
+        ),
+        pytest.param(
+            {"duration": {"milliseconds": 2500.7}},
+            ("Home Assistant", "info", 2500),
+            id="fraction_of_a_millisecond",
+        ),
+    ],
+)
+async def test_entity_send_notification(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_kodi: MagicMock,
+    freezer: FrozenDateTimeFactory,
+    data: dict[str, Any],
+    sent: tuple[str, str, int],
+) -> None:
+    """Test the send_message action of Kodi shows the message with its options."""
+    await setup_integration(hass, mock_config_entry)
+
+    await send_notification(hass, **data)
+
+    title, icon, displaytime = sent
+    mock_kodi.send_notification.assert_awaited_once_with(
+        title, "Hello", icon, displaytime
+    )
+    assert type(mock_kodi.send_notification.call_args.args[3]) is int
+    assert hass.states.get(ENTITY_ID).state == dt_util.utcnow().isoformat()
+
+
+@pytest.mark.usefixtures("mock_connection")
+@pytest.mark.parametrize(
+    "milliseconds",
+    [pytest.param(1499, id="whole"), pytest.param(1499.999, id="fraction")],
+)
+async def test_entity_send_notification_with_a_short_duration(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_kodi: MagicMock,
+    milliseconds: float,
+) -> None:
+    """Test a display time Kodi would reject is refused before sending."""
+    await setup_integration(hass, mock_config_entry)
+
+    with pytest.raises(ServiceValidationError) as err:
+        await send_notification(hass, duration={"milliseconds": milliseconds})
+
+    assert err.value.translation_domain == DOMAIN
+    assert err.value.translation_key == "invalid_displaytime"
+    assert err.value.translation_placeholders == {"displaytime": "1499"}
+    mock_kodi.send_notification.assert_not_called()
+    assert hass.states.get(ENTITY_ID).state == STATE_UNKNOWN
+
+
+@pytest.mark.usefixtures("mock_connection")
+@pytest.mark.parametrize(
+    "data",
+    [
+        pytest.param({ATTR_ENTITY_ID: ENTITY_ID}, id="no_message"),
+        pytest.param(
+            {
+                ATTR_ENTITY_ID: ENTITY_ID,
+                ATTR_MESSAGE: "Hello",
+                "duration": {"seconds": -2},
+            },
+            id="negative_duration",
+        ),
+        pytest.param(
+            {ATTR_ENTITY_ID: ENTITY_ID, ATTR_MESSAGE: ["Hello"]}, id="message_list"
+        ),
+        pytest.param(
+            {
+                ATTR_ENTITY_ID: ENTITY_ID,
+                ATTR_MESSAGE: "Hello",
+                ATTR_TITLE: ["Doorbell"],
+            },
+            id="title_list",
+        ),
+        pytest.param(
+            {ATTR_ENTITY_ID: ENTITY_ID, ATTR_MESSAGE: "Hello", "icon": ["info"]},
+            id="icon_list",
+        ),
+    ],
+)
+async def test_send_notification_invalid_input(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_kodi: MagicMock,
+    data: dict[str, Any],
+) -> None:
+    """Test the schema of the send_message action refuses invalid input."""
+    await setup_integration(hass, mock_config_entry)
+
+    with pytest.raises(probatio.Invalid):
+        await hass.services.async_call(DOMAIN, "send_message", data, blocking=True)
+
+    mock_kodi.send_notification.assert_not_called()
+
+
+@pytest.mark.usefixtures("mock_connection")
+@pytest.mark.parametrize(
+    ("error", "translation_key"),
+    [
+        pytest.param(
+            TransportError("Unable to connect"), "notify_failed", id="transport"
+        ),
+        pytest.param(
+            kodi_error(-32602, "Invalid params."),
+            "notify_rejected",
+            id="protocol",
+        ),
+    ],
+)
+async def test_entity_send_notification_error(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_kodi: MagicMock,
+    freezer: FrozenDateTimeFactory,
+    error: Exception,
+    translation_key: str,
+) -> None:
+    """Test an error of Kodi raises a translated error and keeps the last send."""
+    await setup_integration(hass, mock_config_entry)
+    await send_notification(hass)
+    sent = hass.states.get(ENTITY_ID).state
+    freezer.tick(timedelta(minutes=1))
+    mock_kodi.send_notification.side_effect = error
+
+    with pytest.raises(HomeAssistantError) as err:
+        await send_notification(hass)
+
+    assert err.value.translation_domain == DOMAIN
+    assert err.value.translation_key == translation_key
+    assert err.value.__cause__ is error
+    assert hass.states.get(ENTITY_ID).state == sent
+
+
+class OtherNotifyEntity(NotifyEntity):
+    """A notify entity of another integration."""
+
+    _attr_name = "Other"
+    _attr_unique_id = "other"
+
+    async def async_send_message(self, message: str, title: str | None = None) -> None:
+        """Send nothing."""
+
+
+@pytest.mark.usefixtures("mock_connection")
+async def test_send_notification_targets_only_kodi(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_kodi: MagicMock,
+) -> None:
+    """Test the send_message action of Kodi leaves other notify entities alone."""
+    await setup_integration(hass, mock_config_entry)
+
+    async def setup_other_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+        await hass.config_entries.async_forward_entry_setups(entry, [Platform.NOTIFY])
+
+    mock_integration(hass, MockModule("test", async_setup_entry=setup_other_entry))
+    mock_platform(hass, "test.config_flow")
+    setup_test_component_platform(
+        hass, NOTIFY_DOMAIN, [OtherNotifyEntity()], from_config_entry=True
+    )
+    other_entry = MockConfigEntry(domain="test")
+    other_entry.add_to_hass(hass)
+    with mock_config_flow("test", ConfigFlow):
+        assert await hass.config_entries.async_setup(other_entry.entry_id)
+
+    await hass.services.async_call(
+        DOMAIN,
+        "send_message",
+        {ATTR_ENTITY_ID: "all", ATTR_MESSAGE: "Hello"},
+        blocking=True,
+    )
+
+    mock_kodi.send_notification.assert_awaited_once_with(
+        "Home Assistant", "Hello", "info", 10000
+    )
+    assert hass.states.get("notify.other").state == STATE_UNKNOWN
+    assert hass.states.get(ENTITY_ID).state != STATE_UNKNOWN
 
 
 @websocket

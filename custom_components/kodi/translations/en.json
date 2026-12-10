@@ -219,6 +219,15 @@
             "title": "The Kodi dynamic range attribute is deprecated"
         }
     },
+    "selector": {
+        "icon": {
+            "options": {
+                "error": "Error",
+                "info": "Info",
+                "warning": "Warning"
+            }
+        }
+    },
     "services": {
         "add_to_playlist": {
             "description": "Adds music to the default playlist (i.e. playlistid=0).",
@@ -251,6 +260,28 @@
                 }
             },
             "name": "Call method"
+        },
+        "send_message": {
+            "description": "Shows a notification on Kodi with an icon and a display time.",
+            "fields": {
+                "duration": {
+                    "description": "How long the notification stays on screen, at least 1.5 seconds. Default: 10 seconds.",
+                    "name": "Duration"
+                },
+                "icon": {
+                    "description": "`info`, `warning`, `error`, or the path of an image Kodi can open. Default: `info`.",
+                    "name": "Icon"
+                },
+                "message": {
+                    "description": "Your notification message.",
+                    "name": "Message"
+                },
+                "title": {
+                    "description": "Title for your notification message.",
+                    "name": "Title"
+                }
+            },
+            "name": "Send a notification message"
         }
     }
 }

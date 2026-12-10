@@ -73,6 +73,24 @@ def generate() -> dict[str, dict[str, Any]]:
     lookup.update(
         {f"component::{DOMAIN}::{key}": text for key, text in strings.items()}
     )
+    for domain in sorted(
+        {
+            key.split("::")[1]
+            for text in strings.values()
+            for key in REFERENCE.findall(text)
+            if key.startswith("component::")
+        }
+        - {DOMAIN}
+    ):
+        # Other integrations are referenced by their compiled English text
+        compiled = HA_ROOT / "components" / domain / "translations" / "en.json"
+        if compiled.is_file():
+            lookup.update(
+                {
+                    f"component::{domain}::{key}": text
+                    for key, text in flatten(load_json(compiled)).items()
+                }
+            )
     english = {key: resolve(text, lookup) for key, text in strings.items()}
 
     files = {"en.json": unflatten(english)}

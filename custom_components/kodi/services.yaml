@@ -35,3 +35,34 @@ call_method:
       example: "VideoLibrary.GetRecentlyAddedEpisodes"
       selector:
         text:
+
+send_message:
+  target:
+    entity:
+      integration: kodi
+      domain: notify
+  fields:
+    message:
+      required: true
+      example: "Someone is at the door"
+      selector:
+        text:
+          multiline: true
+    title:
+      example: "Doorbell"
+      selector:
+        text:
+    icon:
+      example: "warning"
+      selector:
+        select:
+          options:
+            - info
+            - warning
+            - error
+          custom_value: true
+          translation_key: icon
+    duration:
+      example: '{"seconds": 10}'
+      selector:
+        duration:
