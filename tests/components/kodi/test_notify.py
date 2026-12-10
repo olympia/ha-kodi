@@ -4,6 +4,7 @@ from collections.abc import Callable, Generator
 from datetime import timedelta
 import logging
 import math
+import traceback
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -163,7 +164,10 @@ async def test_send_message_to_a_page_that_is_not_json(
         )
 
     assert err.value.translation_key == "notify_failed"
-    assert err.value.__cause__ is None
+    assert isinstance(err.value.__cause__, TransportError)
+    traceback_text = "".join(traceback.format_exception(err.value))
+    assert "Cannot deserialize response body" in traceback_text
+    assert "a29kaTpzZWNyZXQ=" not in traceback_text
     assert "a29kaTpzZWNyZXQ=" not in caplog.text
 
 
@@ -245,8 +249,7 @@ async def test_send_message_transport_error(
     assert err.value.translation_domain == DOMAIN
     assert err.value.translation_key == "notify_failed"
     assert err.value.translation_placeholders is None
-    assert err.value.__cause__ is None
-    assert err.value.__suppress_context__
+    assert err.value.__cause__ is kodi.send_notification.side_effect
     assert [
         (record.name, record.levelno, record.getMessage())
         for record in caplog.records
@@ -276,8 +279,7 @@ async def test_send_message_rejected(
     assert err.value.translation_domain == DOMAIN
     assert err.value.translation_key == "notify_rejected"
     assert err.value.translation_placeholders is None
-    assert err.value.__cause__ is None
-    assert err.value.__suppress_context__
+    assert err.value.__cause__ is kodi.send_notification.side_effect
     assert [
         (record.name, record.levelno, record.getMessage())
         for record in caplog.records
@@ -464,7 +466,7 @@ async def test_entity_send_message_error(
 
     assert err.value.translation_domain == DOMAIN
     assert err.value.translation_key == translation_key
-    assert err.value.__cause__ is None
+    assert err.value.__cause__ is error
     assert hass.states.get(ENTITY_ID).state == STATE_UNKNOWN
 
 

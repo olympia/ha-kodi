@@ -78,8 +78,6 @@ async def _async_send(
     kodi: Kodi, title: str, message: str, icon: str, displaytime: int
 ) -> None:
     """Show the notification on Kodi."""
-    # A TransportError prints its arguments, and they can hold the request
-    # with its login, so the errors are not chained
     try:
         await kodi.send_notification(title, message, icon, displaytime)
     except TransportError as err:
@@ -87,13 +85,13 @@ async def _async_send(
         raise HomeAssistantError(
             translation_domain=DOMAIN,
             translation_key="notify_failed",
-        ) from None
+        ) from err
     except ProtocolError as err:
         _LOGGER.debug("Kodi rejected the notification: %s", _error_text(err))
         raise HomeAssistantError(
             translation_domain=DOMAIN,
             translation_key="notify_rejected",
-        ) from None
+        ) from err
 
 
 async def async_setup_entry(

@@ -2984,7 +2984,7 @@ async def test_command_error_reason(
         "name": "name",
         "func": "async_media_play_pause",
     }
-    assert exc_info.value.__suppress_context__
+    assert exc_info.value.__cause__ is error
     assert [
         (record.name, record.levelno, record.getMessage())
         for record in caplog.records
@@ -3074,7 +3074,7 @@ async def test_command_while_kodi_is_off(
     assert exc_info.value.translation_domain == DOMAIN
     assert exc_info.value.translation_key == "kodi_off"
     assert exc_info.value.translation_placeholders == {"name": "name", "func": func}
-    assert exc_info.value.__suppress_context__
+    assert exc_info.value.__cause__ is error
 
 
 @pytest.mark.usefixtures("mock_connection")
@@ -4217,8 +4217,7 @@ async def test_browse_media_action_kodi_error(
         "name": "name",
         "func": "async_browse_media",
     }
-    assert exc_info.value.__cause__ is None
-    assert exc_info.value.__suppress_context__
+    assert exc_info.value.__cause__ is mock_kodi.get_movies.side_effect
 
 
 @pytest.mark.usefixtures("mock_connection")
@@ -6978,6 +6977,7 @@ async def test_search_media_kodi_error(
         "name": "name",
         "func": "async_search_media",
     }
+    assert exc_info.value.__cause__ is error
 
 
 async def search_movie_thumbnail(

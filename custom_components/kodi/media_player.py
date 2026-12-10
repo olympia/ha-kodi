@@ -131,7 +131,7 @@ def _kodi_error(
     exc: Exception,
     error_class: type[HomeAssistantError] = HomeAssistantError,
 ) -> HomeAssistantError:
-    """Return the translated error of a failed Kodi request, to raise from None."""
+    """Return the translated error of a failed Kodi request."""
     _LOGGER.debug(
         "Running %s on %s failed: %s", func, entity.device_name, _error_text(exc)
     )
@@ -161,9 +161,7 @@ def cmd[_KodiEntityT: KodiEntity, **_P](
         try:
             await func(obj, *args, **kwargs)
         except (TransportError, ProtocolError) as exc:
-            # A TransportError prints its arguments, and they can hold the request
-            # with its login, so the error is not chained
-            raise _kodi_error(obj, func.__name__, exc) from None
+            raise _kodi_error(obj, func.__name__, exc) from exc
 
     return wrapper
 
@@ -1008,7 +1006,7 @@ class KodiEntity(MediaPlayerEntity):
             for request in requests:
                 request.cancel()
             await asyncio.gather(*requests, return_exceptions=True)
-            raise _kodi_error(self, "async_search_media", exc, SearchError) from None
+            raise _kodi_error(self, "async_search_media", exc, SearchError) from exc
 
         get_thumbnail_url = self._thumbnail_url_getter()
         return SearchMedia(
@@ -1047,7 +1045,7 @@ class KodiEntity(MediaPlayerEntity):
                 self._kodi, payload, _get_thumbnail_url
             )
         except (TransportError, ProtocolError) as exc:
-            raise _kodi_error(self, "async_browse_media", exc, BrowseError) from None
+            raise _kodi_error(self, "async_browse_media", exc, BrowseError) from exc
         if response is None:
             raise BrowseError(
                 translation_domain=DOMAIN,
