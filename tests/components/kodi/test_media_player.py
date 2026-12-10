@@ -6463,15 +6463,13 @@ async def test_browse_image_of_a_type_without_images(
     ] == []
 
 
-CHANNELS = kodi_list(
-    "channels",
-    ["channelid"],
-    [
-        {"channelid": 917, "label": "Channel One", "thumbnail": "image://one/"},
-        {"channelid": 902, "label": "Channel Two", "thumbnail": "image://two/"},
-        {"channelid": 850, "label": "Channel Three", "thumbnail": ""},
-    ],
-)
+def channel_details(thumbnail: str) -> Callable[..., Awaitable[dict[str, Any]]]:
+    """Answer a channel details request for channel 902."""
+    return kodi_details(
+        "channeldetails",
+        ["channelid"],
+        {"channelid": 902, "label": "Channel Two", "thumbnail": thumbnail},
+    )
 
 
 @pytest.mark.usefixtures("mock_connection")
@@ -6482,9 +6480,8 @@ async def test_browse_image_of_a_channel(
     mock_config_entry: MockConfigEntry,
     mock_kodi: MagicMock,
 ) -> None:
-    """Test the image of a channel is its thumbnail, read without the EPG."""
-    mock_kodi.get_channels.side_effect = CHANNELS
-    aioclient_mock.get(mock_kodi.thumbnail_url("image://one/"), content=b"one")
+    """Test the image of a channel is its thumbnail, read with one request."""
+    mock_kodi.get_channel_details.side_effect = channel_details("image://two/")
     aioclient_mock.get(mock_kodi.thumbnail_url("image://two/"), content=b"two")
     await setup_integration(hass, mock_config_entry)
     client = await hass_client()
@@ -6495,17 +6492,18 @@ async def test_browse_image_of_a_channel(
 
     assert response.status == HTTPStatus.OK
     assert await response.read() == b"two"
-    mock_kodi.get_channels.assert_awaited_once_with(
-        channel_group_id="alltv", properties=["thumbnail"]
+    mock_kodi.get_channel_details.assert_awaited_once_with(
+        channel_id=902, properties=["thumbnail"]
     )
+    mock_kodi.get_channels.assert_not_called()
 
 
 @pytest.mark.usefixtures("mock_connection")
 @pytest.mark.parametrize(
-    "media_id",
+    "answer",
     [
-        pytest.param("850", id="no_thumbnail"),
-        pytest.param("123", id="not_in_the_group"),
+        pytest.param(channel_details(""), id="no_thumbnail"),
+        pytest.param(kodi_error(-32602, "Invalid params."), id="unknown_channel"),
     ],
 )
 async def test_browse_image_of_a_channel_without_one(
@@ -6513,15 +6511,15 @@ async def test_browse_image_of_a_channel_without_one(
     hass_client: ClientSessionGenerator,
     mock_config_entry: MockConfigEntry,
     mock_kodi: MagicMock,
-    media_id: str,
+    answer: Callable[..., Awaitable[dict[str, Any]]] | ProtocolError,
 ) -> None:
-    """Test a channel without a thumbnail, or not in the TV group, has no image."""
-    mock_kodi.get_channels.side_effect = CHANNELS
+    """Test a channel without a thumbnail, or unknown to Kodi, has no image."""
+    mock_kodi.get_channel_details.side_effect = answer
     await setup_integration(hass, mock_config_entry)
     client = await hass_client()
 
     response = await client.get(
-        f"/api/media_player_proxy/{ENTITY_ID}/browse_media/channel/{media_id}"
+        f"/api/media_player_proxy/{ENTITY_ID}/browse_media/channel/902"
     )
 
     assert response.status == HTTPStatus.NOT_FOUND

@@ -438,19 +438,10 @@ async def get_media_image(
         return _image(season) if season else None
 
     if media_type == MediaType.CHANNEL:
-        channel_id = _library_id(media_id)
-        channels = await media_library.get_channels(
-            channel_group_id="alltv", properties=["thumbnail"]
+        reply = await media_library.get_channel_details(
+            channel_id=_library_id(media_id), properties=["thumbnail"]
         )
-        channel = next(
-            (
-                item
-                for item in channels.get("channels", [])
-                if item["channelid"] == channel_id
-            ),
-            None,
-        )
-        return _image(channel) if channel else None
+        return _image(reply["channeldetails"])
 
     if media_type not in DETAILS_GETTERS:
         return None
