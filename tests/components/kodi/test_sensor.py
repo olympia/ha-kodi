@@ -36,10 +36,12 @@ from . import (
     AUDIO_PLAYER,
     PICTURE_PLAYER,
     VIDEO_PLAYER,
+    WATCHDOG_INTERVAL,
     delay_players,
     set_idle,
     set_playing,
     setup_integration,
+    websocket,
 )
 from .util import UUID, kodi_error
 
@@ -62,11 +64,6 @@ COORDINATOR_LOGGER = "custom_components.kodi.coordinator"
 
 SCAN_INTERVAL = timedelta(seconds=10)
 REQUEST_REFRESH_COOLDOWN = timedelta(seconds=1)
-WATCHDOG_INTERVAL = timedelta(seconds=10)
-
-websocket = pytest.mark.parametrize(
-    "can_subscribe", [pytest.param(True, id="websocket")]
-)
 
 
 @pytest.fixture(autouse=True)
@@ -287,6 +284,7 @@ async def test_sdr_without_video(
     mock_kodi.get_stream_info.assert_not_awaited()
 
 
+@pytest.mark.usefixtures("mock_connection")
 @pytest.mark.parametrize(
     "can_subscribe",
     [pytest.param(True, id="websocket"), pytest.param(False, id="http")],
@@ -294,7 +292,6 @@ async def test_sdr_without_video(
 async def test_added_with_the_streams_of_kodi(
     hass: HomeAssistant,
     mock_config_entry: MockConfigEntry,
-    mock_connection: MagicMock,
     mock_kodi: MagicMock,
 ) -> None:
     """Test the sensors are added and reloaded with the streams Kodi plays."""
@@ -731,11 +728,11 @@ async def test_no_refresh_after_unload(
     }
 
 
+@pytest.mark.usefixtures("mock_connection")
 @websocket
 async def test_no_poll_over_websocket(
     hass: HomeAssistant,
     mock_config_entry: MockConfigEntry,
-    mock_connection: MagicMock,
     mock_kodi: MagicMock,
     freezer: FrozenDateTimeFactory,
 ) -> None:

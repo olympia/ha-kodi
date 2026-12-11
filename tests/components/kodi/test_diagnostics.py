@@ -11,7 +11,7 @@ from syrupy.assertion import SnapshotAssertion
 
 from homeassistant.core import HomeAssistant
 
-from . import VIDEO_PLAYER, setup_integration
+from . import VIDEO_PLAYER, setup_integration, websocket
 
 
 async def test_diagnostics(
@@ -33,7 +33,7 @@ async def test_diagnostics(
 
 @pytest.mark.usefixtures("mock_kodi")
 # Only a WebSocket connection can be lost
-@pytest.mark.parametrize("can_subscribe", [pytest.param(True, id="websocket")])
+@websocket
 async def test_diagnostics_disconnected(
     hass: HomeAssistant,
     hass_client: ClientSessionGenerator,

@@ -1,9 +1,11 @@
 """Tests for the Kodi integration."""
 
 import asyncio
+from datetime import timedelta
 from typing import Any
 from unittest.mock import MagicMock
 
+import pytest
 from pytest_homeassistant.common import MockConfigEntry, async_load_json_object_fixture
 
 from custom_components.kodi.const import DOMAIN
@@ -29,6 +31,12 @@ OTHER_PLAYER_ITEM: dict[str, Any] = {"id": 5, "type": "song", "label": "Other pl
 
 # Kodi returns these item fields even when they are not requested
 ITEM_BASE_FIELDS = ("id", "label", "type")
+
+WATCHDOG_INTERVAL = timedelta(seconds=10)
+
+websocket = pytest.mark.parametrize(
+    "can_subscribe", [pytest.param(True, id="websocket")]
+)
 
 
 async def setup_integration(hass: HomeAssistant, config_entry: MockConfigEntry) -> None:

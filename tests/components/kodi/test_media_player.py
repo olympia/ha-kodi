@@ -84,21 +84,17 @@ from homeassistant.util import dt as dt_util
 from . import (
     AUDIO_PLAYER,
     VIDEO_PLAYER,
+    WATCHDOG_INTERVAL,
     delay_players,
     set_idle,
     set_playing,
     setup_integration,
+    websocket,
 )
 from .util import UUID, kodi_error, login_page_error
 
 ENTITY_ID = "media_player.name"
 ATTR_DYNAMIC_RANGE = "dynamic_range"
-
-WATCHDOG_INTERVAL = timedelta(seconds=10)
-
-websocket = pytest.mark.parametrize(
-    "can_subscribe", [pytest.param(True, id="websocket")]
-)
 
 
 def player_notification(speed: int) -> dict[str, Any]:
@@ -432,6 +428,7 @@ async def test_polled_state(
     assert hass.states.get(ENTITY_ID).state == expected_state
 
 
+@pytest.mark.usefixtures("mock_connection")
 @pytest.mark.parametrize(
     "can_subscribe",
     [pytest.param(True, id="websocket"), pytest.param(False, id="http")],
@@ -439,7 +436,6 @@ async def test_polled_state(
 async def test_added_with_the_state_of_kodi(
     hass: HomeAssistant,
     mock_config_entry: MockConfigEntry,
-    mock_connection: MagicMock,
     mock_kodi: MagicMock,
 ) -> None:
     """Test the media player is added and reloaded with the state Kodi reports."""
@@ -970,12 +966,12 @@ async def test_no_dynamic_range_when_off(
     assert ATTR_DYNAMIC_RANGE not in state.attributes
 
 
+@pytest.mark.usefixtures("mock_connection")
 @websocket
 async def test_websocket_setup(
     hass: HomeAssistant,
     device_registry: dr.DeviceRegistry,
     mock_config_entry: MockConfigEntry,
-    mock_connection: MagicMock,
     mock_kodi: MagicMock,
 ) -> None:
     """Test a connected websocket refreshes the state and the device."""
@@ -2030,8 +2026,10 @@ async def test_watchdog_reconnects_after_quit(
     assert hass.states.get(ENTITY_ID).state == STATE_UNAVAILABLE
     assert not mock_connection.connected
 
-    await advance_time(hass, freezer, WATCHDOG_INTERVAL)
+    await advance_time(hass, freezer, WATCHDOG_INTERVAL - timedelta(seconds=1))
+    assert hass.states.get(ENTITY_ID).state == STATE_UNAVAILABLE
 
+    await advance_time(hass, freezer, timedelta(seconds=1))
     assert hass.states.get(ENTITY_ID).state == MediaPlayerState.PLAYING
 
 
@@ -2161,12 +2159,12 @@ async def test_watchdog_waits_for_slow_connect(
     assert hass.states.get(ENTITY_ID).state == MediaPlayerState.IDLE
 
 
+@pytest.mark.usefixtures("mock_kodi")
 @websocket
 async def test_unload(
     hass: HomeAssistant,
     mock_config_entry: MockConfigEntry,
     mock_connection: MagicMock,
-    mock_kodi: MagicMock,
     freezer: FrozenDateTimeFactory,
 ) -> None:
     """Test unloading closes the connection and stops the watchdog."""
@@ -2460,11 +2458,11 @@ async def test_websocket_update_does_not_log_available(
     assert info_records(caplog, "is available again") == 0
 
 
+@pytest.mark.usefixtures("mock_connection")
 @websocket
 async def test_websocket_update_error_does_not_log_unavailable(
     hass: HomeAssistant,
     mock_config_entry: MockConfigEntry,
-    mock_connection: MagicMock,
     mock_kodi: MagicMock,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
@@ -4267,12 +4265,11 @@ async def test_browse_media_error_keeps_the_credentials_out_of_the_log(
     assert "dXNlcjpwYXNz" not in caplog.text
 
 
-@pytest.mark.usefixtures("mock_connection")
+@pytest.mark.usefixtures("mock_connection", "mock_kodi")
 async def test_browse_media_not_found(
     hass: HomeAssistant,
     hass_ws_client: WebSocketGenerator,
     mock_config_entry: MockConfigEntry,
-    mock_kodi: MagicMock,
 ) -> None:
     """Test browsing a content type Kodi media is not listed for."""
     await setup_integration(hass, mock_config_entry)
@@ -4286,7 +4283,7 @@ async def test_browse_media_not_found(
     }
 
 
-@pytest.mark.usefixtures("mock_connection")
+@pytest.mark.usefixtures("mock_connection", "mock_kodi")
 @pytest.mark.parametrize(
     ("data", "media_id"),
     [
@@ -4297,7 +4294,6 @@ async def test_browse_media_not_found(
 async def test_browse_media_action_not_found(
     hass: HomeAssistant,
     mock_config_entry: MockConfigEntry,
-    mock_kodi: MagicMock,
     data: dict[str, str],
     media_id: str,
 ) -> None:

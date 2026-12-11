@@ -33,17 +33,12 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 
-from . import setup_integration
+from . import WATCHDOG_INTERVAL, setup_integration, websocket
 from .util import UUID, MockConnection, http_error, kodi_error
 
-WATCHDOG_INTERVAL = timedelta(seconds=10)
 POLL_INTERVAL = timedelta(seconds=10)
 DEPRECATED_ATTRIBUTE_ISSUE = "deprecated_dynamic_range_attribute"
 CREDENTIAL_CHECK_INTERVAL = timedelta(minutes=1)
-
-websocket = pytest.mark.parametrize(
-    "can_subscribe", [pytest.param(True, id="websocket")]
-)
 
 
 @pytest.mark.parametrize(

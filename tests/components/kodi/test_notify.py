@@ -50,16 +50,11 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 
-from . import setup_integration
+from . import WATCHDOG_INTERVAL, setup_integration, websocket
 from .util import UUID, kodi_error, login_page_error
 
 ENTITY_ID = "notify.name"
 MEDIA_PLAYER_ID = "media_player.name"
-WATCHDOG_INTERVAL = timedelta(seconds=10)
-
-websocket = pytest.mark.parametrize(
-    "can_subscribe", [pytest.param(True, id="websocket")]
-)
 
 
 @pytest.fixture(autouse=True)
@@ -416,7 +411,7 @@ async def test_entity(
     await snapshot_platform(hass, entity_registry, snapshot, mock_config_entry.entry_id)
 
 
-@pytest.mark.usefixtures("mock_connection")
+@pytest.mark.usefixtures("mock_connection", "freezer")
 @pytest.mark.parametrize(
     ("data", "expected_title"),
     [
@@ -429,7 +424,6 @@ async def test_entity_send_message(
     hass: HomeAssistant,
     mock_config_entry: MockConfigEntry,
     mock_kodi: MagicMock,
-    freezer: FrozenDateTimeFactory,
     data: dict[str, str],
     expected_title: str,
 ) -> None:
@@ -488,7 +482,7 @@ async def send_notification(hass: HomeAssistant, **data: Any) -> None:
     )
 
 
-@pytest.mark.usefixtures("mock_connection")
+@pytest.mark.usefixtures("mock_connection", "freezer")
 @pytest.mark.parametrize(
     ("data", "sent"),
     [
@@ -517,7 +511,6 @@ async def test_entity_send_notification(
     hass: HomeAssistant,
     mock_config_entry: MockConfigEntry,
     mock_kodi: MagicMock,
-    freezer: FrozenDateTimeFactory,
     data: dict[str, Any],
     sent: tuple[str, str, int],
 ) -> None:
