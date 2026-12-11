@@ -30,12 +30,10 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
-from homeassistant.helpers.network import is_internal_request
 from homeassistant.helpers.trigger import PluggableAction
 from homeassistant.util import dt as dt_util
 
 from .browse_media import (
-    ThumbnailUrlGetter,
     _library_id,
     _season_ids,
     build_item_response,
@@ -951,27 +949,6 @@ class KodiEntity(MediaPlayerEntity):
                 best_rate = rate
         return best_index
 
-    def _thumbnail_url_getter(self) -> ThumbnailUrlGetter:
-        """Return the image URL getter of browse and search for this request."""
-        is_internal = is_internal_request(self.hass)
-
-        async def _get_thumbnail_url(
-            media_content_type: str,
-            media_content_id: str,
-            media_image_id: str | None = None,
-            thumbnail_url: str | None = None,
-        ) -> str | None:
-            if is_internal:
-                return self._kodi.thumbnail_url(thumbnail_url)
-
-            return self.get_browse_image_url(
-                media_content_type,
-                media_content_id,
-                media_image_id,
-            )
-
-        return _get_thumbnail_url
-
     @override
     async def async_search_media(self, query: SearchMediaQuery) -> SearchMedia:
         """Search the Kodi library by title, album or artist name."""
@@ -1008,10 +985,9 @@ class KodiEntity(MediaPlayerEntity):
             await asyncio.gather(*requests, return_exceptions=True)
             raise _kodi_error(self, "async_search_media", exc, SearchError) from exc
 
-        get_thumbnail_url = self._thumbnail_url_getter()
         return SearchMedia(
             result=[
-                await item_payload(item, get_thumbnail_url)
+                await item_payload(item, self.get_browse_image_url)
                 for (_, _, _, key, _), reply in zip(searches, replies, strict=True)
                 for item in reply.get(key, [])
             ]
@@ -1024,8 +1000,6 @@ class KodiEntity(MediaPlayerEntity):
         media_content_id: str | None = None,
     ) -> BrowseMedia:
         """Implement the websocket media browsing helper."""
-        _get_thumbnail_url = self._thumbnail_url_getter()
-
         if media_content_type in [None, "library"]:
             return await library_payload(self.hass)
 
@@ -1042,7 +1016,7 @@ class KodiEntity(MediaPlayerEntity):
 
         try:
             response = await build_item_response(
-                self._kodi, payload, _get_thumbnail_url
+                self._kodi, payload, self.get_browse_image_url
             )
         except (TransportError, ProtocolError) as exc:
             raise _kodi_error(self, "async_browse_media", exc, BrowseError) from exc

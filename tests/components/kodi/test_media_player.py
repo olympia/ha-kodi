@@ -9,10 +9,11 @@ import logging
 import math
 from operator import attrgetter
 from pathlib import Path
+import re
 import sys
 from typing import Any
 from unittest.mock import MagicMock, call, patch
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 from aiohttp import ClientConnectionError
 from freezegun.api import FrozenDateTimeFactory
@@ -76,6 +77,7 @@ from homeassistant.core import (
 from homeassistant.core_config import async_process_ha_core_config
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import device_registry as dr, entity_registry as er, intent
+from homeassistant.helpers.network import NoURLAvailableError
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 
@@ -4758,26 +4760,24 @@ async def test_browse_media_asks_kodi_for_the_browsed_id(
     } == requests
 
 
-@pytest.mark.usefixtures("mock_connection")
-async def test_browse_media_item_thumbnail_for_an_external_client(
-    hass: HomeAssistant,
-    mock_config_entry: MockConfigEntry,
-    mock_kodi: MagicMock,
-) -> None:
-    """Test a browsed item gets a thumbnail URL of the image proxy for an external client."""
-    mock_kodi.get_seasons.return_value = {"seasons": []}
-    mock_kodi.get_tv_show_details.return_value = {
-        "tvshowdetails": {"label": "Example Show", "art": {"poster": "image://poster/"}}
-    }
-    await setup_integration(hass, mock_config_entry)
+# How Home Assistant's get_url answers: is_internal_request is true when it finds a URL
+CLIENTS = pytest.mark.parametrize(
+    "client",
+    [
+        pytest.param({"return_value": "http://192.168.1.2:8123"}, id="internal"),
+        pytest.param({"side_effect": NoURLAvailableError}, id="external"),
+    ],
+)
 
-    result = await browse_media_action(
-        hass, {ATTR_MEDIA_CONTENT_TYPE: MediaType.TVSHOW, ATTR_MEDIA_CONTENT_ID: "1"}
-    )
 
-    assert urlsplit(result["thumbnail"]).path == (
-        f"/api/media_player_proxy/{ENTITY_ID}/browse_media/tvshow/1"
-    )
+def request_from(client: dict[str, Any]) -> Any:
+    """Make Home Assistant see the request as one of an internal or an external client."""
+    return patch("homeassistant.helpers.network.get_url", **client)
+
+
+def proxy_url_parts(url: str) -> tuple[str, str, str]:
+    """Return the scheme, the host and the path of a thumbnail URL."""
+    return urlsplit(url)[:3]
 
 
 @pytest.mark.usefixtures("mock_connection")
@@ -4855,12 +4855,14 @@ async def test_browse_media_item_without_an_image_has_no_thumbnail(
         ),
     ],
 )
+@CLIENTS
 async def test_browse_media_child_thumbnail(
     hass: HomeAssistant,
     mock_config_entry: MockConfigEntry,
     mock_kodi: MagicMock,
     movie: dict[str, Any],
     path: str | None,
+    client: dict[str, Any],
 ) -> None:
     """Test a listed item gets a thumbnail URL of the image proxy only with an image."""
     mock_kodi.get_movies.return_value = {
@@ -4868,12 +4870,13 @@ async def test_browse_media_child_thumbnail(
     }
     await setup_integration(hass, mock_config_entry)
 
-    result = await browse_media_action(
-        hass, {ATTR_MEDIA_CONTENT_TYPE: MediaType.MOVIE, ATTR_MEDIA_CONTENT_ID: ""}
-    )
+    with request_from(client):
+        result = await browse_media_action(
+            hass, {ATTR_MEDIA_CONTENT_TYPE: MediaType.MOVIE, ATTR_MEDIA_CONTENT_ID: ""}
+        )
 
     thumbnail = result["children"][0]["thumbnail"]
-    assert (thumbnail and urlsplit(thumbnail).path) == path
+    assert (thumbnail and proxy_url_parts(thumbnail)) == (path and ("", "", path))
 
 
 CALL_METHOD_EVENT = f"{DOMAIN}_call_method_result"
@@ -6311,38 +6314,6 @@ async def test_browse_media_music_library_children_are_music(
     }
 
 
-@pytest.mark.usefixtures("mock_connection")
-async def test_browse_media_item_thumbnail_for_an_internal_client(
-    hass: HomeAssistant,
-    mock_config_entry: MockConfigEntry,
-    mock_kodi: MagicMock,
-) -> None:
-    """Test a browsed item gets the image URL of Kodi for an internal client."""
-    mock_kodi.get_movies.side_effect = kodi_list(
-        "movies",
-        ["movieid"],
-        [
-            {
-                "movieid": 7,
-                "label": "Example Movie",
-                "thumbnail": "image://thumb/",
-                "art": {"thumb": "image://thumb/"},
-            }
-        ],
-    )
-    await setup_integration(hass, mock_config_entry)
-
-    is_internal = "custom_components.kodi.media_player.is_internal_request"
-    with patch(is_internal, return_value=True):
-        result = await browse_media_action(
-            hass, {ATTR_MEDIA_CONTENT_TYPE: MediaType.MOVIE, ATTR_MEDIA_CONTENT_ID: ""}
-        )
-
-    assert [child["thumbnail"] for child in result["children"]] == [
-        mock_kodi.thumbnail_url("image://thumb/")
-    ]
-
-
 MOVIE_POSTERS = {7: {"poster": "image://poster/"}}
 
 
@@ -6650,26 +6621,148 @@ async def test_browse_image_of_a_channel_without_one(
         ),
     ],
 )
-async def test_browse_media_opened_item_thumbnail_for_an_internal_client(
+@CLIENTS
+async def test_browse_media_opened_item_thumbnail(
     hass: HomeAssistant,
     mock_config_entry: MockConfigEntry,
     mock_kodi: MagicMock,
     media_type: str,
     media_id: str,
     answers: dict[str, dict[str, Any]],
+    client: dict[str, Any],
 ) -> None:
-    """Test a browsed folder gets the image URL of Kodi for an internal client."""
+    """Test a browsed folder with an image gets a thumbnail URL of the image proxy."""
     for getter, answer in answers.items():
         getattr(mock_kodi, getter).return_value = answer
     await setup_integration(hass, mock_config_entry)
 
-    is_internal = "custom_components.kodi.media_player.is_internal_request"
-    with patch(is_internal, return_value=True):
+    with request_from(client):
         result = await browse_media_action(
             hass, {ATTR_MEDIA_CONTENT_TYPE: media_type, ATTR_MEDIA_CONTENT_ID: media_id}
         )
 
-    assert result["thumbnail"] == mock_kodi.thumbnail_url("image://image/")
+    assert proxy_url_parts(result["thumbnail"]) == (
+        "",
+        "",
+        f"/api/media_player_proxy/{ENTITY_ID}/browse_media/{media_type}/{media_id}",
+    )
+
+
+def movie_list(poster: str) -> dict[str, Any]:
+    """Answer the movie list with one movie that has this poster."""
+    return {
+        "movies": [
+            {
+                "movieid": 7,
+                "label": "Example Movie",
+                "thumbnail": "",
+                "art": {"poster": poster},
+            }
+        ]
+    }
+
+
+def show_details(poster: str) -> dict[str, Any]:
+    """Answer the details of a TV show that has this poster."""
+    return {
+        "tvshowdetails": {
+            "tvshowid": 1,
+            "label": "Example Show",
+            "thumbnail": "",
+            "art": {"poster": poster},
+        }
+    }
+
+
+async def browse_movies(hass: HomeAssistant) -> dict[str, Any]:
+    """Browse the movie list."""
+    return await browse_media_action(
+        hass, {ATTR_MEDIA_CONTENT_TYPE: MediaType.MOVIE, ATTR_MEDIA_CONTENT_ID: ""}
+    )
+
+
+async def browse_show(hass: HomeAssistant) -> dict[str, Any]:
+    """Open TV show 1."""
+    return await browse_media_action(
+        hass, {ATTR_MEDIA_CONTENT_TYPE: MediaType.TVSHOW, ATTR_MEDIA_CONTENT_ID: "1"}
+    )
+
+
+async def search_movies(hass: HomeAssistant) -> dict[str, Any]:
+    """Search the movies."""
+    response = await hass.services.async_call(
+        "media_player",
+        "search_media",
+        {
+            ATTR_ENTITY_ID: ENTITY_ID,
+            "search_query": "Example",
+            "media_filter_classes": [MediaClass.MOVIE],
+        },
+        blocking=True,
+        return_response=True,
+    )
+    return response[ENTITY_ID].as_dict()
+
+
+@pytest.mark.usefixtures("mock_connection")
+@pytest.mark.parametrize(
+    ("getter", "answer", "request_items", "pick", "path"),
+    [
+        pytest.param(
+            "get_movies",
+            movie_list,
+            browse_movies,
+            lambda result: result["children"][0]["thumbnail"],
+            f"/api/media_player_proxy/{ENTITY_ID}/browse_media/movie/7",
+            id="listed_item",
+        ),
+        pytest.param(
+            "get_tv_show_details",
+            show_details,
+            browse_show,
+            lambda result: result["thumbnail"],
+            f"/api/media_player_proxy/{ENTITY_ID}/browse_media/tvshow/1",
+            id="opened_folder",
+        ),
+        pytest.param(
+            "get_movies",
+            movie_list,
+            search_movies,
+            lambda result: result["result"][0]["thumbnail"],
+            f"/api/media_player_proxy/{ENTITY_ID}/browse_media/movie/7",
+            id="search_result",
+        ),
+    ],
+)
+async def test_browse_media_thumbnail_follows_the_image(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_kodi: MagicMock,
+    getter: str,
+    answer: Callable[[str], dict[str, Any]],
+    request_items: Callable[[HomeAssistant], Awaitable[dict[str, Any]]],
+    pick: Callable[[dict[str, Any]], str],
+    path: str,
+) -> None:
+    """Test the thumbnail URL changes with the image Kodi has for the item."""
+    mock_kodi.get_seasons.return_value = {"seasons": []}
+    await setup_integration(hass, mock_config_entry)
+    thumbnails = []
+    for poster in ("image://first/", "image://second/", "image://first/"):
+        getattr(mock_kodi, getter).return_value = answer(poster)
+        thumbnails.append(pick(await request_items(hass)))
+
+    first, second, first_again = thumbnails
+    assert first != second
+    assert first == first_again
+    assert {proxy_url_parts(thumbnail) for thumbnail in thumbnails} == {("", "", path)}
+    # The key is a hash, the image path of Kodi stays out of the URL
+    assert all(
+        re.fullmatch(
+            "[0-9a-f]{16}", parse_qs(urlsplit(thumbnail).query)["media_image_id"][0]
+        )
+        for thumbnail in thumbnails
+    )
 
 
 @pytest.mark.usefixtures("mock_connection")
@@ -7037,7 +7130,7 @@ async def search_movie_thumbnail(
     hass: HomeAssistant,
     mock_config_entry: MockConfigEntry,
     mock_kodi: MagicMock,
-    internal: bool,
+    client: dict[str, Any],
 ) -> str | None:
     """Search a movie with a poster and return the image URL of the result."""
     mock_kodi.get_movies.side_effect = kodi_list(
@@ -7054,8 +7147,7 @@ async def search_movie_thumbnail(
     )
     await setup_integration(hass, mock_config_entry)
 
-    is_internal = "custom_components.kodi.media_player.is_internal_request"
-    with patch(is_internal, return_value=internal):
+    with request_from(client):
         response = await hass.services.async_call(
             "media_player",
             "search_media",
@@ -7071,32 +7163,21 @@ async def search_movie_thumbnail(
 
 
 @pytest.mark.usefixtures("mock_connection")
-async def test_search_media_thumbnail_for_an_internal_client(
+@CLIENTS
+async def test_search_media_thumbnail(
     hass: HomeAssistant,
     mock_config_entry: MockConfigEntry,
     mock_kodi: MagicMock,
+    client: dict[str, Any],
 ) -> None:
-    """Test a found item gets the image URL of Kodi for an internal client."""
-    thumbnail = await search_movie_thumbnail(
-        hass, mock_config_entry, mock_kodi, internal=True
-    )
+    """Test a found item gets a thumbnail URL of the image proxy."""
+    thumbnail = await search_movie_thumbnail(hass, mock_config_entry, mock_kodi, client)
 
-    assert thumbnail == mock_kodi.thumbnail_url("image://poster/")
-
-
-@pytest.mark.usefixtures("mock_connection")
-async def test_search_media_thumbnail_for_an_external_client(
-    hass: HomeAssistant,
-    mock_config_entry: MockConfigEntry,
-    mock_kodi: MagicMock,
-) -> None:
-    """Test a found item gets the image proxy URL for an external client."""
-    thumbnail = await search_movie_thumbnail(
-        hass, mock_config_entry, mock_kodi, internal=False
-    )
-
-    assert urlsplit(thumbnail).path == (
-        f"/api/media_player_proxy/{ENTITY_ID}/browse_media/movie/7"
+    assert thumbnail is not None
+    assert proxy_url_parts(thumbnail) == (
+        "",
+        "",
+        f"/api/media_player_proxy/{ENTITY_ID}/browse_media/movie/7",
     )
 
 

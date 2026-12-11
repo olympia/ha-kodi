@@ -1,8 +1,9 @@
 """Support for media browsing."""
 
 import asyncio
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Callable, Mapping
 import contextlib
+import hashlib
 from typing import TYPE_CHECKING, Any
 
 from pykodi import Kodi
@@ -47,7 +48,7 @@ CHILD_TYPE_MEDIA_CLASS: dict[str, MediaClass] = {
 }
 
 
-type ThumbnailUrlGetter = Callable[..., Awaitable[str | None]]
+type ThumbnailUrlGetter = Callable[[str, str, str], str]
 
 
 async def build_item_response(
@@ -63,7 +64,7 @@ async def build_item_response(
     thumbnail = None
     # The image proxy serves only the image get_media_image finds
     if image:
-        thumbnail = await get_thumbnail_url(search_type, search_id, thumbnail_url=image)
+        thumbnail = get_thumbnail_url(search_type, search_id, _image_key(image))
 
     if media is None:
         return None
@@ -167,8 +168,8 @@ async def item_payload(
 
     thumbnail = _image(item)
     if thumbnail and get_thumbnail_url is not None:
-        thumbnail = await get_thumbnail_url(
-            media_content_type, media_content_id, thumbnail_url=thumbnail
+        thumbnail = get_thumbnail_url(
+            media_content_type, media_content_id, _image_key(thumbnail)
         )
 
     return BrowseMedia(
@@ -180,6 +181,12 @@ async def item_payload(
         can_expand=can_expand,
         thumbnail=thumbnail,
     )
+
+
+def _image_key(image: str) -> str:
+    """Return a short key of a Kodi image for the image proxy URL."""
+    # Home Assistant lets the browser cache a proxied image for an hour
+    return hashlib.sha256(image.encode("utf-8")).hexdigest()[:16]
 
 
 def _image(item: Mapping[str, Any]) -> str | None:
