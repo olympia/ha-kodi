@@ -10,7 +10,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import config_validation as cv, service
 from homeassistant.helpers.typing import VolDictType
 
-from .const import DOMAIN
+from .const import DEFAULT_NOTIFY_DISPLAYTIME, DEFAULT_NOTIFY_ICON, DOMAIN
 
 
 class KodiService(StrEnum):
@@ -32,7 +32,7 @@ class KodiServiceArgument(StrEnum):
     MESSAGE = "message"
     TITLE = "title"
     ICON = "icon"
-    DURATION = "duration"
+    DISPLAYTIME = "displaytime"
 
 
 KODI_ADD_MEDIA_SCHEMA: VolDictType = {
@@ -50,8 +50,11 @@ KODI_CALL_METHOD_SCHEMA = cv.make_entity_service_schema(
 KODI_SEND_MESSAGE_SCHEMA: VolDictType = {
     probatio.Required(KodiServiceArgument.MESSAGE): cv.string,
     probatio.Optional(KodiServiceArgument.TITLE): cv.string,
-    probatio.Optional(KodiServiceArgument.ICON): cv.string,
-    probatio.Optional(KodiServiceArgument.DURATION): cv.positive_time_period,
+    probatio.Optional(KodiServiceArgument.ICON, default=DEFAULT_NOTIFY_ICON): cv.string,
+    # Kodi rejects a display time below 1500 ms
+    probatio.Optional(
+        KodiServiceArgument.DISPLAYTIME, default=DEFAULT_NOTIFY_DISPLAYTIME
+    ): probatio.All(probatio.Coerce(int), probatio.Range(min=1500)),
 }
 
 

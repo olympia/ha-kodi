@@ -1,6 +1,5 @@
 """Kodi notifications."""
 
-from datetime import timedelta
 import logging
 from typing import Any, override
 
@@ -30,7 +29,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.typing import ConfigType, DiscoveryInfoType
 
 from .connection import KodiConfigEntry, _error_text
-from .const import DOMAIN
+from .const import DEFAULT_NOTIFY_DISPLAYTIME, DEFAULT_NOTIFY_ICON, DOMAIN
 from .entity import kodi_device_info
 
 _LOGGER = logging.getLogger(__name__)
@@ -40,9 +39,6 @@ PARALLEL_UPDATES = 0
 DEFAULT_PORT = 8080
 DEFAULT_PROXY_SSL = False
 DEFAULT_TIMEOUT = 5
-DEFAULT_ICON = "info"
-DEFAULT_DISPLAYTIME = 10000
-DEFAULT_DURATION = timedelta(milliseconds=DEFAULT_DISPLAYTIME)
 # The JSON-RPC schema of GUI.ShowNotification rejects a shorter display time
 MIN_DISPLAYTIME = 1500
 
@@ -142,25 +138,19 @@ class KodiNotifyEntity(NotifyEntity):
             self._manager.kodi,
             ATTR_TITLE_DEFAULT if title is None else title,
             message,
-            DEFAULT_ICON,
-            DEFAULT_DISPLAYTIME,
+            DEFAULT_NOTIFY_ICON,
+            DEFAULT_NOTIFY_DISPLAYTIME,
         )
 
     async def async_send_notification(
         self,
         message: str,
+        icon: str,
+        displaytime: int,
         title: str = ATTR_TITLE_DEFAULT,
-        icon: str = DEFAULT_ICON,
-        duration: timedelta = DEFAULT_DURATION,
     ) -> None:
         """Show the notification on Kodi with an icon and a display time."""
-        await _async_send(
-            self._manager.kodi,
-            title,
-            message,
-            icon,
-            _displaytime(duration // timedelta(milliseconds=1)),
-        )
+        await _async_send(self._manager.kodi, title, message, icon, displaytime)
         self._async_record_notification()
 
 
@@ -210,7 +200,9 @@ class KodiNotificationService(BaseNotificationService):
         """Send a message to Kodi."""
         data = kwargs.get(NotifyServiceArgument.DATA) or {}
 
-        displaytime = _displaytime(data.get(ATTR_DISPLAYTIME, DEFAULT_DISPLAYTIME))
-        icon = data.get(ATTR_ICON, DEFAULT_ICON)
+        displaytime = _displaytime(
+            data.get(ATTR_DISPLAYTIME, DEFAULT_NOTIFY_DISPLAYTIME)
+        )
+        icon = data.get(ATTR_ICON, DEFAULT_NOTIFY_ICON)
         title = kwargs.get(NotifyServiceArgument.TITLE, ATTR_TITLE_DEFAULT)
         await _async_send(self._kodi, title, message, icon, displaytime)

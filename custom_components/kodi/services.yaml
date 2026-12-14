@@ -53,6 +53,7 @@ send_message:
       selector:
         text:
     icon:
+      default: info
       example: "warning"
       selector:
         select:
@@ -62,7 +63,12 @@ send_message:
             - error
           custom_value: true
           translation_key: icon
-    duration:
-      example: '{"seconds": 10}'
+    displaytime:
+      default: 10000
       selector:
-        duration:
+        number:
+          min: 1500
+          max: 600000
+          step: 500
+          unit_of_measurement: ms
+          mode: box

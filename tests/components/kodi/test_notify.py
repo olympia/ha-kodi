@@ -490,21 +490,30 @@ async def send_notification(hass: HomeAssistant, **data: Any) -> None:
             {
                 NotifyServiceArgument.TITLE: "Doorbell",
                 "icon": "warning",
-                "duration": {"seconds": 3},
+                "displaytime": 3000,
             },
             ("Doorbell", "warning", 3000),
             id="all_fields",
         ),
+        pytest.param(
+            {NotifyServiceArgument.TITLE: ""},
+            ("", "info", 10000),
+            id="empty_title",
+        ),
+        pytest.param({"icon": ""}, ("Home Assistant", "", 10000), id="empty_icon"),
         pytest.param(
             {"icon": "special://home/media/bell.png"},
             ("Home Assistant", "special://home/media/bell.png", 10000),
             id="image_path",
         ),
         pytest.param(
-            {"duration": "00:00:01.5"}, ("Home Assistant", "info", 1500), id="minimum"
+            {"displaytime": 1500}, ("Home Assistant", "info", 1500), id="minimum"
         ),
         pytest.param(
-            {"duration": {"milliseconds": 2500.7}},
+            {"displaytime": "3000"}, ("Home Assistant", "info", 3000), id="text"
+        ),
+        pytest.param(
+            {"displaytime": 2500.7},
             ("Home Assistant", "info", 2500),
             id="fraction_of_a_millisecond",
         ),
@@ -532,30 +541,6 @@ async def test_entity_send_notification(
 
 @pytest.mark.usefixtures("mock_connection")
 @pytest.mark.parametrize(
-    "milliseconds",
-    [pytest.param(1499, id="whole"), pytest.param(1499.999, id="fraction")],
-)
-async def test_entity_send_notification_with_a_short_duration(
-    hass: HomeAssistant,
-    mock_config_entry: MockConfigEntry,
-    mock_kodi: MagicMock,
-    milliseconds: float,
-) -> None:
-    """Test a display time Kodi would reject is refused before sending."""
-    await setup_integration(hass, mock_config_entry)
-
-    with pytest.raises(ServiceValidationError) as err:
-        await send_notification(hass, duration={"milliseconds": milliseconds})
-
-    assert err.value.translation_domain == DOMAIN
-    assert err.value.translation_key == "invalid_displaytime"
-    assert err.value.translation_placeholders == {"displaytime": "1499"}
-    mock_kodi.send_notification.assert_not_called()
-    assert hass.states.get(ENTITY_ID).state == STATE_UNKNOWN
-
-
-@pytest.mark.usefixtures("mock_connection")
-@pytest.mark.parametrize(
     "data",
     [
         pytest.param({ATTR_ENTITY_ID: ENTITY_ID}, id="no_message"),
@@ -563,9 +548,25 @@ async def test_entity_send_notification_with_a_short_duration(
             {
                 ATTR_ENTITY_ID: ENTITY_ID,
                 NotifyServiceArgument.MESSAGE: "Hello",
-                "duration": {"seconds": -2},
+                "displaytime": 1499,
             },
-            id="negative_duration",
+            id="below_minimum",
+        ),
+        pytest.param(
+            {
+                ATTR_ENTITY_ID: ENTITY_ID,
+                NotifyServiceArgument.MESSAGE: "Hello",
+                "displaytime": "soon",
+            },
+            id="displaytime_text",
+        ),
+        pytest.param(
+            {
+                ATTR_ENTITY_ID: ENTITY_ID,
+                NotifyServiceArgument.MESSAGE: "Hello",
+                "duration": {"seconds": 3},
+            },
+            id="duration",
         ),
         pytest.param(
             {ATTR_ENTITY_ID: ENTITY_ID, NotifyServiceArgument.MESSAGE: ["Hello"]},

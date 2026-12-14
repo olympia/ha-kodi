@@ -262,26 +262,26 @@
       "name": "Call method"
     },
     "send_message": {
-      "description": "Shows a notification on Kodi with an icon and a display time.",
+      "description": "Shows a notification on a Kodi device.",
       "fields": {
-        "duration": {
-          "description": "How long the notification stays on screen, at least 1.5 seconds. Default: 10 seconds.",
-          "name": "Duration"
+        "displaytime": {
+          "description": "How long the notification is shown, in milliseconds.",
+          "name": "Display time"
         },
         "icon": {
           "description": "`info`, `warning`, `error`, or the path of an image Kodi can open. Default: `info`.",
           "name": "Icon"
         },
         "message": {
-          "description": "[%key:component::notify::services::send_message::fields::message::description%]",
-          "name": "[%key:component::notify::services::send_message::fields::message::name%]"
+          "description": "The message body of the notification.",
+          "name": "Message"
         },
         "title": {
-          "description": "[%key:component::notify::services::send_message::fields::title::description%]",
-          "name": "[%key:component::notify::services::send_message::fields::title::name%]"
+          "description": "Title of the notification.",
+          "name": "Title"
         }
       },
-      "name": "[%key:component::notify::services::send_message::name%]"
+      "name": "Send message"
     }
   }
 }
