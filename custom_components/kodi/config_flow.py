@@ -306,7 +306,7 @@ class KodiConfigFlow(ConfigFlow, domain=DOMAIN):
                 # 0 is no port, like in the ws_port step
                 CONF_WS_PORT: user_input.get(CONF_WS_PORT) or None,
                 CONF_USERNAME: user_input.get(CONF_USERNAME) or None,
-                CONF_PASSWORD: user_input.get(CONF_PASSWORD) or None,
+                CONF_PASSWORD: user_input.get(CONF_PASSWORD) or data[CONF_PASSWORD],
             }
             if self._async_address_used_by_other_entry(entry, data):
                 return self.async_abort(reason="already_configured")
@@ -340,10 +340,7 @@ class KodiConfigFlow(ConfigFlow, domain=DOMAIN):
                 probatio.Optional(
                     CONF_USERNAME, description={"suggested_value": data[CONF_USERNAME]}
                 ): str,
-                probatio.Optional(
-                    probatio.Secret(CONF_PASSWORD),
-                    description={"suggested_value": data[CONF_PASSWORD]},
-                ): str,
+                probatio.Optional(probatio.Secret(CONF_PASSWORD)): str,
             }
         )
         return self.async_show_form(

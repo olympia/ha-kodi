@@ -5,6 +5,7 @@ from contextlib import AbstractContextManager, contextmanager
 from typing import Any
 from unittest.mock import ANY, AsyncMock, MagicMock, PropertyMock, call, patch
 
+import probatio
 from pykodi.kodi import KodiWSConnection
 import pytest
 from pytest_homeassistant.common import MockConfigEntry
@@ -1251,6 +1252,8 @@ def _form_values(result: ConfigFlowResult) -> dict[str, Any]:
     return {
         str(key): key.description["suggested_value"]
         if key.description
+        else None
+        if key.default is probatio.UNDEFINED
         else key.default()
         for key in result["data_schema"].schema
     }
@@ -1289,7 +1292,7 @@ async def test_reconfigure(hass: HomeAssistant, user_input: dict[str, Any]) -> N
         CONF_SSL: False,
         CONF_WS_PORT: 9090,
         CONF_USERNAME: "user",
-        CONF_PASSWORD: "password",
+        CONF_PASSWORD: None,
     }
 
     with (
@@ -1334,7 +1337,7 @@ async def test_reconfigure(hass: HomeAssistant, user_input: dict[str, Any]) -> N
 async def test_reconfigure_http_only(
     hass: HomeAssistant, empty_fields: dict[str, Any]
 ) -> None:
-    """Test reconfigure without WebSocket port and credentials."""
+    """Test reconfigure without WebSocket port and username keeps the password."""
     entry = MockConfigEntry(domain=DOMAIN, data=RECONFIGURE_ENTRY_DATA, unique_id=UUID)
     entry.add_to_hass(hass)
 
@@ -1358,11 +1361,46 @@ async def test_reconfigure_http_only(
         **RECONFIGURE_ENTRY_DATA,
         CONF_WS_PORT: None,
         CONF_USERNAME: None,
-        CONF_PASSWORD: None,
     }
     mock_get_connection.assert_called_once_with(
-        "1.1.1.1", 8080, None, None, None, False, session=ANY
+        "1.1.1.1", 8080, None, None, "password", False, session=ANY
     )
+
+
+@pytest.mark.parametrize(
+    "password",
+    [pytest.param({}, id="left_out"), pytest.param({CONF_PASSWORD: ""}, id="empty")],
+)
+async def test_reconfigure_keeps_password(
+    hass: HomeAssistant, password: dict[str, Any]
+) -> None:
+    """Test reconfigure checks and keeps the current password when it is left empty."""
+    entry = MockConfigEntry(domain=DOMAIN, data=RECONFIGURE_ENTRY_DATA, unique_id=UUID)
+    entry.add_to_hass(hass)
+    user_input = {
+        key: value for key, value in RECONFIGURE_INPUT.items() if key != CONF_PASSWORD
+    }
+
+    result = await entry.start_reconfigure_flow(hass)
+    with (
+        _patch_kodi_success(),
+        patch(
+            "custom_components.kodi.config_flow.get_kodi_connection",
+            side_effect=get_kodi_connection,
+        ) as mock_get_connection,
+    ):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {**user_input, **password}
+        )
+        await hass.async_block_till_done()
+
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "reconfigure_successful"
+    assert entry.data == {**RECONFIGURE_ENTRY_DATA, **user_input}
+    assert mock_get_connection.call_args_list == [
+        call("2.2.2.2", 8081, None, "new_user", "password", True, session=ANY),
+        call("2.2.2.2", 8081, 9091, "new_user", "password", True, session=ANY),
+    ]
 
 
 @contextmanager
@@ -1419,8 +1457,8 @@ async def test_reconfigure_errors(
     assert result["step_id"] == "reconfigure"
     assert result["errors"] == {"base": error}
     assert entry.data == RECONFIGURE_ENTRY_DATA
-    # The form keeps what was entered
-    assert _form_values(result) == RECONFIGURE_INPUT
+    # The form keeps what was entered, but not the password
+    assert _form_values(result) == {**RECONFIGURE_INPUT, CONF_PASSWORD: None}
 
     with _patch_kodi_success():
         result = await hass.config_entries.flow.async_configure(

@@ -53,7 +53,7 @@
         },
         "data_description": {
           "host": "[%key:component::kodi::config::step::user::data_description::host%]",
-          "password": "[%key:component::kodi::config::step::credentials::data_description::password%]",
+          "password": "Leave empty to keep the current password.",
           "port": "[%key:component::kodi::config::step::user::data_description::port%]",
           "ssl": "[%key:component::kodi::config::step::user::data_description::ssl%]",
           "username": "[%key:component::kodi::config::step::credentials::data_description::username%]",
