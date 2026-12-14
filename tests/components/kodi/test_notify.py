@@ -30,11 +30,10 @@ from custom_components.kodi import PLATFORMS
 from custom_components.kodi.connection import KodiConnectionManager
 from custom_components.kodi.const import DOMAIN
 from homeassistant.components.notify import (
-    ATTR_MESSAGE,
-    ATTR_TITLE,
     DOMAIN as NOTIFY_DOMAIN,
-    SERVICE_SEND_MESSAGE,
     NotifyEntity,
+    NotifyService,
+    NotifyServiceArgument,
 )
 from homeassistant.config_entries import ConfigEntry, ConfigFlow
 from homeassistant.const import (
@@ -68,8 +67,8 @@ async def send_message(hass: HomeAssistant, **data: str) -> None:
     """Send a message with the notify entity of Kodi."""
     await hass.services.async_call(
         NOTIFY_DOMAIN,
-        SERVICE_SEND_MESSAGE,
-        {ATTR_ENTITY_ID: ENTITY_ID, ATTR_MESSAGE: "Hello", **data},
+        NotifyService.SEND_MESSAGE,
+        {ATTR_ENTITY_ID: ENTITY_ID, NotifyServiceArgument.MESSAGE: "Hello", **data},
         blocking=True,
     )
 
@@ -415,9 +414,9 @@ async def test_entity(
 @pytest.mark.parametrize(
     ("data", "expected_title"),
     [
-        pytest.param({ATTR_TITLE: "Test"}, "Test", id="title"),
+        pytest.param({NotifyServiceArgument.TITLE: "Test"}, "Test", id="title"),
         pytest.param({}, "Home Assistant", id="no_title"),
-        pytest.param({ATTR_TITLE: ""}, "", id="empty_title"),
+        pytest.param({NotifyServiceArgument.TITLE: ""}, "", id="empty_title"),
     ],
 )
 async def test_entity_send_message(
@@ -477,7 +476,7 @@ async def send_notification(hass: HomeAssistant, **data: Any) -> None:
     await hass.services.async_call(
         DOMAIN,
         "send_message",
-        {ATTR_ENTITY_ID: ENTITY_ID, ATTR_MESSAGE: "Hello", **data},
+        {ATTR_ENTITY_ID: ENTITY_ID, NotifyServiceArgument.MESSAGE: "Hello", **data},
         blocking=True,
     )
 
@@ -488,7 +487,11 @@ async def send_notification(hass: HomeAssistant, **data: Any) -> None:
     [
         pytest.param({}, ("Home Assistant", "info", 10000), id="defaults"),
         pytest.param(
-            {ATTR_TITLE: "Doorbell", "icon": "warning", "duration": {"seconds": 3}},
+            {
+                NotifyServiceArgument.TITLE: "Doorbell",
+                "icon": "warning",
+                "duration": {"seconds": 3},
+            },
             ("Doorbell", "warning", 3000),
             id="all_fields",
         ),
@@ -559,24 +562,29 @@ async def test_entity_send_notification_with_a_short_duration(
         pytest.param(
             {
                 ATTR_ENTITY_ID: ENTITY_ID,
-                ATTR_MESSAGE: "Hello",
+                NotifyServiceArgument.MESSAGE: "Hello",
                 "duration": {"seconds": -2},
             },
             id="negative_duration",
         ),
         pytest.param(
-            {ATTR_ENTITY_ID: ENTITY_ID, ATTR_MESSAGE: ["Hello"]}, id="message_list"
+            {ATTR_ENTITY_ID: ENTITY_ID, NotifyServiceArgument.MESSAGE: ["Hello"]},
+            id="message_list",
         ),
         pytest.param(
             {
                 ATTR_ENTITY_ID: ENTITY_ID,
-                ATTR_MESSAGE: "Hello",
-                ATTR_TITLE: ["Doorbell"],
+                NotifyServiceArgument.MESSAGE: "Hello",
+                NotifyServiceArgument.TITLE: ["Doorbell"],
             },
             id="title_list",
         ),
         pytest.param(
-            {ATTR_ENTITY_ID: ENTITY_ID, ATTR_MESSAGE: "Hello", "icon": ["info"]},
+            {
+                ATTR_ENTITY_ID: ENTITY_ID,
+                NotifyServiceArgument.MESSAGE: "Hello",
+                "icon": ["info"],
+            },
             id="icon_list",
         ),
     ],
@@ -669,7 +677,7 @@ async def test_send_notification_targets_only_kodi(
     await hass.services.async_call(
         DOMAIN,
         "send_message",
-        {ATTR_ENTITY_ID: "all", ATTR_MESSAGE: "Hello"},
+        {ATTR_ENTITY_ID: "all", NotifyServiceArgument.MESSAGE: "Hello"},
         blocking=True,
     )
 

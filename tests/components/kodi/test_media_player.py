@@ -35,20 +35,11 @@ from syrupy.filters import props
 from custom_components.kodi.const import DOMAIN
 from homeassistant.components import automation
 from homeassistant.components.media_player import (
-    ATTR_MEDIA_ALBUM_NAME,
-    ATTR_MEDIA_CONTENT_ID,
-    ATTR_MEDIA_CONTENT_TYPE,
-    ATTR_MEDIA_EPISODE,
-    ATTR_MEDIA_POSITION,
-    ATTR_MEDIA_POSITION_UPDATED_AT,
-    ATTR_MEDIA_SEASON,
-    ATTR_MEDIA_SERIES_TITLE,
-    ATTR_MEDIA_TITLE,
-    ATTR_MEDIA_VOLUME_LEVEL,
-    ATTR_MEDIA_VOLUME_MUTED,
     SCAN_INTERVAL,
     BrowseError,
     MediaClass,
+    MediaPlayerEntityStateAttribute,
+    MediaPlayerServiceArgument,
     MediaPlayerState,
     MediaType,
     SearchError,
@@ -531,7 +522,7 @@ async def test_polled_state_turns_off(
 
     state = hass.states.get(ENTITY_ID)
     assert state.state == expected_state
-    assert ATTR_MEDIA_TITLE not in state.attributes
+    assert MediaPlayerEntityStateAttribute.MEDIA_TITLE not in state.attributes
 
 
 @pytest.mark.usefixtures("mock_connection")
@@ -619,7 +610,12 @@ async def test_media_title_fallback(
 
     await advance_time(hass, freezer, SCAN_INTERVAL)
 
-    assert hass.states.get(ENTITY_ID).attributes[ATTR_MEDIA_TITLE] == expected_title
+    assert (
+        hass.states.get(ENTITY_ID).attributes[
+            MediaPlayerEntityStateAttribute.MEDIA_TITLE
+        ]
+        == expected_title
+    )
 
 
 @pytest.mark.usefixtures("mock_connection")
@@ -655,7 +651,10 @@ async def test_media_content_type(
     await advance_time(hass, freezer, SCAN_INTERVAL)
 
     state = hass.states.get(ENTITY_ID)
-    assert state.attributes[ATTR_MEDIA_CONTENT_TYPE] == expected_content_type
+    assert (
+        state.attributes[MediaPlayerEntityStateAttribute.MEDIA_CONTENT_TYPE]
+        == expected_content_type
+    )
 
 
 @pytest.mark.usefixtures("mock_connection")
@@ -671,12 +670,18 @@ async def test_media_position_updated_at(
 
     first_update = dt_util.utcnow()
     state = hass.states.get(ENTITY_ID)
-    assert state.attributes[ATTR_MEDIA_POSITION] == 4205
-    assert state.attributes[ATTR_MEDIA_POSITION_UPDATED_AT] == first_update
+    assert state.attributes[MediaPlayerEntityStateAttribute.MEDIA_POSITION] == 4205
+    assert (
+        state.attributes[MediaPlayerEntityStateAttribute.MEDIA_POSITION_UPDATED_AT]
+        == first_update
+    )
 
     await advance_time(hass, freezer, SCAN_INTERVAL)
     state = hass.states.get(ENTITY_ID)
-    assert state.attributes[ATTR_MEDIA_POSITION_UPDATED_AT] == first_update
+    assert (
+        state.attributes[MediaPlayerEntityStateAttribute.MEDIA_POSITION_UPDATED_AT]
+        == first_update
+    )
 
     await set_playing(
         hass,
@@ -685,8 +690,11 @@ async def test_media_position_updated_at(
     )
     await advance_time(hass, freezer, SCAN_INTERVAL)
     state = hass.states.get(ENTITY_ID)
-    assert state.attributes[ATTR_MEDIA_POSITION] == 4260
-    assert state.attributes[ATTR_MEDIA_POSITION_UPDATED_AT] == dt_util.utcnow()
+    assert state.attributes[MediaPlayerEntityStateAttribute.MEDIA_POSITION] == 4260
+    assert (
+        state.attributes[MediaPlayerEntityStateAttribute.MEDIA_POSITION_UPDATED_AT]
+        == dt_util.utcnow()
+    )
 
 
 @pytest.mark.usefixtures("mock_connection")
@@ -705,13 +713,19 @@ async def test_media_position_updated_at_after_idle(
     await advance_time(hass, freezer, SCAN_INTERVAL)
     state = hass.states.get(ENTITY_ID)
     assert state.state == MediaPlayerState.IDLE
-    assert ATTR_MEDIA_POSITION_UPDATED_AT not in state.attributes
+    assert (
+        MediaPlayerEntityStateAttribute.MEDIA_POSITION_UPDATED_AT
+        not in state.attributes
+    )
 
     await set_playing(hass, mock_kodi)
     await advance_time(hass, freezer, SCAN_INTERVAL)
     state = hass.states.get(ENTITY_ID)
-    assert state.attributes[ATTR_MEDIA_POSITION] == 4205
-    assert state.attributes[ATTR_MEDIA_POSITION_UPDATED_AT] == dt_util.utcnow()
+    assert state.attributes[MediaPlayerEntityStateAttribute.MEDIA_POSITION] == 4205
+    assert (
+        state.attributes[MediaPlayerEntityStateAttribute.MEDIA_POSITION_UPDATED_AT]
+        == dt_util.utcnow()
+    )
 
 
 IMAGE_URL = "http://user:pass@1.1.1.1:8080/image/image%3A%2F%2F"
@@ -1074,7 +1088,9 @@ async def test_websocket_player_notification(
 
     state = hass.states.get(ENTITY_ID)
     assert state.state == expected_state
-    assert state.attributes[ATTR_MEDIA_TITLE] == "Movie title"
+    assert (
+        state.attributes[MediaPlayerEntityStateAttribute.MEDIA_TITLE] == "Movie title"
+    )
 
 
 @websocket
@@ -1087,7 +1103,12 @@ async def test_websocket_seek_refreshes_position(
     """Test a seek in the playing library item refreshes the position."""
     await set_playing(hass, mock_kodi)
     await setup_integration(hass, mock_config_entry)
-    assert hass.states.get(ENTITY_ID).attributes[ATTR_MEDIA_POSITION] == 4205
+    assert (
+        hass.states.get(ENTITY_ID).attributes[
+            MediaPlayerEntityStateAttribute.MEDIA_POSITION
+        ]
+        == 4205
+    )
 
     await set_playing(
         hass,
@@ -1097,7 +1118,12 @@ async def test_websocket_seek_refreshes_position(
     mock_connection.server.Player.OnSeek("xbmc", player_notification(1))
     await hass.async_block_till_done()
 
-    assert hass.states.get(ENTITY_ID).attributes[ATTR_MEDIA_POSITION] == 4260
+    assert (
+        hass.states.get(ENTITY_ID).attributes[
+            MediaPlayerEntityStateAttribute.MEDIA_POSITION
+        ]
+        == 4260
+    )
 
 
 @websocket
@@ -1175,7 +1201,7 @@ async def test_websocket_reset_during_refresh(
 
     state = hass.states.get(ENTITY_ID)
     assert state.state == expected_state
-    assert ATTR_MEDIA_TITLE not in state.attributes
+    assert MediaPlayerEntityStateAttribute.MEDIA_TITLE not in state.attributes
     assert not [record for record in caplog.records if record.levelno >= logging.ERROR]
     for later_request in REFRESH_REQUESTS[REFRESH_REQUESTS.index(request_name) + 1 :]:
         getattr(mock_kodi, later_request).assert_not_awaited()
@@ -1257,8 +1283,8 @@ async def test_websocket_notification_during_refresh_is_kept(
     state = hass.states.get(ENTITY_ID)
     assert (
         state.state,
-        state.attributes[ATTR_MEDIA_VOLUME_LEVEL],
-        state.attributes[ATTR_MEDIA_VOLUME_MUTED],
+        state.attributes[MediaPlayerEntityStateAttribute.MEDIA_VOLUME_LEVEL],
+        state.attributes[MediaPlayerEntityStateAttribute.MEDIA_VOLUME_MUTED],
     ) == expected
 
 
@@ -1334,7 +1360,12 @@ async def test_websocket_seek_during_refresh(
         released.set()
         await hass.async_block_till_done()
 
-    assert hass.states.get(ENTITY_ID).attributes[ATTR_MEDIA_POSITION] == 4260
+    assert (
+        hass.states.get(ENTITY_ID).attributes[
+            MediaPlayerEntityStateAttribute.MEDIA_POSITION
+        ]
+        == 4260
+    )
 
 
 @websocket
@@ -1370,7 +1401,12 @@ async def test_websocket_new_item_after_failed_refresh(
         released.set()
         await hass.async_block_till_done()
 
-    assert hass.states.get(ENTITY_ID).attributes[ATTR_MEDIA_TITLE] == "Song title"
+    assert (
+        hass.states.get(ENTITY_ID).attributes[
+            MediaPlayerEntityStateAttribute.MEDIA_TITLE
+        ]
+        == "Song title"
+    )
 
 
 @websocket
@@ -1405,8 +1441,8 @@ async def test_websocket_volume_after_stop_during_refresh(
     state = hass.states.get(ENTITY_ID)
     assert (
         state.state,
-        state.attributes[ATTR_MEDIA_VOLUME_LEVEL],
-        state.attributes[ATTR_MEDIA_VOLUME_MUTED],
+        state.attributes[MediaPlayerEntityStateAttribute.MEDIA_VOLUME_LEVEL],
+        state.attributes[MediaPlayerEntityStateAttribute.MEDIA_VOLUME_MUTED],
     ) == (MediaPlayerState.IDLE, 0.35, True)
     # The setup and the refresh that was held
     assert mock_kodi.get_players.await_count == 2
@@ -1699,8 +1735,8 @@ async def test_websocket_volume_changed(
     await set_playing(hass, mock_kodi)
     await setup_integration(hass, mock_config_entry)
     state = hass.states.get(ENTITY_ID)
-    assert state.attributes[ATTR_MEDIA_VOLUME_LEVEL] == 0.8
-    assert state.attributes[ATTR_MEDIA_VOLUME_MUTED] is False
+    assert state.attributes[MediaPlayerEntityStateAttribute.MEDIA_VOLUME_LEVEL] == 0.8
+    assert state.attributes[MediaPlayerEntityStateAttribute.MEDIA_VOLUME_MUTED] is False
     mock_kodi.get_players.reset_mock()
 
     mock_connection.server.Application.OnVolumeChanged(
@@ -1709,8 +1745,8 @@ async def test_websocket_volume_changed(
     await hass.async_block_till_done()
 
     state = hass.states.get(ENTITY_ID)
-    assert state.attributes[ATTR_MEDIA_VOLUME_LEVEL] == 0.35
-    assert state.attributes[ATTR_MEDIA_VOLUME_MUTED] is True
+    assert state.attributes[MediaPlayerEntityStateAttribute.MEDIA_VOLUME_LEVEL] == 0.35
+    assert state.attributes[MediaPlayerEntityStateAttribute.MEDIA_VOLUME_MUTED] is True
     mock_kodi.get_players.assert_not_awaited()
 
 
@@ -2247,8 +2283,13 @@ async def test_season_and_episode(
     await advance_time(hass, freezer, SCAN_INTERVAL)
 
     attributes = hass.states.get(ENTITY_ID).attributes
-    assert attributes.get(ATTR_MEDIA_SEASON) == expected_season
-    assert attributes.get(ATTR_MEDIA_EPISODE) == expected_episode
+    assert (
+        attributes.get(MediaPlayerEntityStateAttribute.MEDIA_SEASON) == expected_season
+    )
+    assert (
+        attributes.get(MediaPlayerEntityStateAttribute.MEDIA_EPISODE)
+        == expected_episode
+    )
 
 
 @pytest.mark.usefixtures("mock_connection")
@@ -2270,7 +2311,7 @@ async def test_content_id_outside_library(
 
     state = hass.states.get(ENTITY_ID)
     assert state.state == MediaPlayerState.PLAYING
-    assert ATTR_MEDIA_CONTENT_ID not in state.attributes
+    assert MediaPlayerEntityStateAttribute.MEDIA_CONTENT_ID not in state.attributes
 
 
 @pytest.mark.usefixtures("mock_connection")
@@ -2287,8 +2328,8 @@ async def test_empty_series_title_and_album(
     await advance_time(hass, freezer, SCAN_INTERVAL)
 
     attributes = hass.states.get(ENTITY_ID).attributes
-    assert ATTR_MEDIA_SERIES_TITLE not in attributes
-    assert ATTR_MEDIA_ALBUM_NAME not in attributes
+    assert MediaPlayerEntityStateAttribute.MEDIA_SERIES_TITLE not in attributes
+    assert MediaPlayerEntityStateAttribute.MEDIA_ALBUM_NAME not in attributes
 
 
 @websocket
@@ -4206,7 +4247,10 @@ async def test_browse_media_action_kodi_error(
         await hass.services.async_call(
             "media_player",
             "browse_media",
-            {ATTR_ENTITY_ID: ENTITY_ID, ATTR_MEDIA_CONTENT_TYPE: MediaType.MOVIE},
+            {
+                ATTR_ENTITY_ID: ENTITY_ID,
+                MediaPlayerServiceArgument.MEDIA_CONTENT_TYPE: MediaType.MOVIE,
+            },
             blocking=True,
             return_response=True,
         )
@@ -4287,7 +4331,7 @@ async def test_browse_media_not_found(
 @pytest.mark.parametrize(
     ("data", "media_id"),
     [
-        pytest.param({ATTR_MEDIA_CONTENT_ID: "5"}, "5", id="id"),
+        pytest.param({MediaPlayerServiceArgument.MEDIA_CONTENT_ID: "5"}, "5", id="id"),
         pytest.param({}, "", id="no_id"),
     ],
 )
@@ -4306,7 +4350,7 @@ async def test_browse_media_action_not_found(
             "browse_media",
             {
                 ATTR_ENTITY_ID: ENTITY_ID,
-                ATTR_MEDIA_CONTENT_TYPE: MediaType.PLAYLIST,
+                MediaPlayerServiceArgument.MEDIA_CONTENT_TYPE: MediaType.PLAYLIST,
                 **data,
             },
             blocking=True,
@@ -4338,8 +4382,8 @@ async def test_browse_media_action_lists_the_movies(
         "browse_media",
         {
             ATTR_ENTITY_ID: ENTITY_ID,
-            ATTR_MEDIA_CONTENT_TYPE: MediaType.MOVIE,
-            ATTR_MEDIA_CONTENT_ID: "",
+            MediaPlayerServiceArgument.MEDIA_CONTENT_TYPE: MediaType.MOVIE,
+            MediaPlayerServiceArgument.MEDIA_CONTENT_ID: "",
         },
         blocking=True,
         return_response=True,
@@ -4395,7 +4439,11 @@ async def test_browse_media_sorts_by_title_without_the_leading_article(
     await setup_integration(hass, mock_config_entry)
 
     result = await browse_media_action(
-        hass, {ATTR_MEDIA_CONTENT_TYPE: media_type, ATTR_MEDIA_CONTENT_ID: ""}
+        hass,
+        {
+            MediaPlayerServiceArgument.MEDIA_CONTENT_TYPE: media_type,
+            MediaPlayerServiceArgument.MEDIA_CONTENT_ID: "",
+        },
     )
 
     assert [child["title"] for child in result["children"]] == [
@@ -4460,7 +4508,9 @@ async def test_browse_media_action_without_an_id(
     }
     await setup_integration(hass, mock_config_entry)
 
-    result = await browse_media_action(hass, {ATTR_MEDIA_CONTENT_TYPE: MediaType.MOVIE})
+    result = await browse_media_action(
+        hass, {MediaPlayerServiceArgument.MEDIA_CONTENT_TYPE: MediaType.MOVIE}
+    )
 
     assert result["title"] == "Movies"
     assert result["media_content_id"] == ""
@@ -4510,7 +4560,11 @@ async def test_browse_media_rejects_an_invalid_library_id(
 
     with pytest.raises(BrowseError) as exc_info:
         await browse_media_action(
-            hass, {ATTR_MEDIA_CONTENT_TYPE: media_type, ATTR_MEDIA_CONTENT_ID: media_id}
+            hass,
+            {
+                MediaPlayerServiceArgument.MEDIA_CONTENT_TYPE: media_type,
+                MediaPlayerServiceArgument.MEDIA_CONTENT_ID: media_id,
+            },
         )
 
     assert exc_info.value.translation_domain == DOMAIN
@@ -4524,21 +4578,49 @@ async def test_browse_media_rejects_an_invalid_library_id(
     ("data", "media_id"),
     [
         pytest.param({}, "", id="no_id"),
-        pytest.param({ATTR_MEDIA_CONTENT_ID: "1"}, "1", id="no_season"),
-        pytest.param({ATTR_MEDIA_CONTENT_ID: "a/1"}, "a/1", id="word_tv_show"),
-        pytest.param({ATTR_MEDIA_CONTENT_ID: "1/b"}, "1/b", id="word_season"),
-        pytest.param({ATTR_MEDIA_CONTENT_ID: "1/2/3"}, "1/2/3", id="three_parts"),
-        pytest.param({ATTR_MEDIA_CONTENT_ID: "0/1"}, "0/1", id="zero_tv_show"),
-        pytest.param({ATTR_MEDIA_CONTENT_ID: "1/-1"}, "1/-1", id="negative_season"),
-        pytest.param({ATTR_MEDIA_CONTENT_ID: "1_0/1"}, "1_0/1", id="underscore"),
-        pytest.param({ATTR_MEDIA_CONTENT_ID: "1/ 2"}, "1/ 2", id="space"),
         pytest.param(
-            {ATTR_MEDIA_CONTENT_ID: "1/" + "9" * 4301},
+            {MediaPlayerServiceArgument.MEDIA_CONTENT_ID: "1"}, "1", id="no_season"
+        ),
+        pytest.param(
+            {MediaPlayerServiceArgument.MEDIA_CONTENT_ID: "a/1"},
+            "a/1",
+            id="word_tv_show",
+        ),
+        pytest.param(
+            {MediaPlayerServiceArgument.MEDIA_CONTENT_ID: "1/b"},
+            "1/b",
+            id="word_season",
+        ),
+        pytest.param(
+            {MediaPlayerServiceArgument.MEDIA_CONTENT_ID: "1/2/3"},
+            "1/2/3",
+            id="three_parts",
+        ),
+        pytest.param(
+            {MediaPlayerServiceArgument.MEDIA_CONTENT_ID: "0/1"},
+            "0/1",
+            id="zero_tv_show",
+        ),
+        pytest.param(
+            {MediaPlayerServiceArgument.MEDIA_CONTENT_ID: "1/-1"},
+            "1/-1",
+            id="negative_season",
+        ),
+        pytest.param(
+            {MediaPlayerServiceArgument.MEDIA_CONTENT_ID: "1_0/1"},
+            "1_0/1",
+            id="underscore",
+        ),
+        pytest.param(
+            {MediaPlayerServiceArgument.MEDIA_CONTENT_ID: "1/ 2"}, "1/ 2", id="space"
+        ),
+        pytest.param(
+            {MediaPlayerServiceArgument.MEDIA_CONTENT_ID: "1/" + "9" * 4301},
             "1/" + "9" * 4301,
             id="digits_4301",
         ),
         pytest.param(
-            {ATTR_MEDIA_CONTENT_ID: "0" * 4300 + "1/1"},
+            {MediaPlayerServiceArgument.MEDIA_CONTENT_ID: "0" * 4300 + "1/1"},
             "0" * 4300 + "1/1",
             id="zeros_4300_one",
         ),
@@ -4557,7 +4639,8 @@ async def test_browse_media_rejects_an_invalid_season_id(
 
     with pytest.raises(BrowseError) as exc_info:
         await browse_media_action(
-            hass, {ATTR_MEDIA_CONTENT_TYPE: MediaType.SEASON, **data}
+            hass,
+            {MediaPlayerServiceArgument.MEDIA_CONTENT_TYPE: MediaType.SEASON, **data},
         )
 
     assert exc_info.value.translation_domain == DOMAIN
@@ -4602,7 +4685,11 @@ async def test_browse_media_empty_music_library(
     await setup_integration(hass, mock_config_entry)
 
     result = await browse_media_action(
-        hass, {ATTR_MEDIA_CONTENT_TYPE: media_type, ATTR_MEDIA_CONTENT_ID: media_id}
+        hass,
+        {
+            MediaPlayerServiceArgument.MEDIA_CONTENT_TYPE: media_type,
+            MediaPlayerServiceArgument.MEDIA_CONTENT_ID: media_id,
+        },
     )
 
     assert result["title"] == title
@@ -4670,7 +4757,11 @@ async def test_browse_media_empty_video_library(
     await setup_integration(hass, mock_config_entry)
 
     result = await browse_media_action(
-        hass, {ATTR_MEDIA_CONTENT_TYPE: MediaType.MOVIE, ATTR_MEDIA_CONTENT_ID: ""}
+        hass,
+        {
+            MediaPlayerServiceArgument.MEDIA_CONTENT_TYPE: MediaType.MOVIE,
+            MediaPlayerServiceArgument.MEDIA_CONTENT_ID: "",
+        },
     )
 
     assert result["title"] == "Movies"
@@ -4747,7 +4838,11 @@ async def test_browse_media_asks_kodi_for_the_browsed_id(
     await setup_integration(hass, mock_config_entry)
 
     await browse_media_action(
-        hass, {ATTR_MEDIA_CONTENT_TYPE: media_type, ATTR_MEDIA_CONTENT_ID: media_id}
+        hass,
+        {
+            MediaPlayerServiceArgument.MEDIA_CONTENT_TYPE: media_type,
+            MediaPlayerServiceArgument.MEDIA_CONTENT_ID: media_id,
+        },
     )
 
     assert {
@@ -4796,7 +4891,11 @@ async def test_browse_media_item_that_is_not_a_folder(
 
     with pytest.raises(BrowseError) as exc_info:
         await browse_media_action(
-            hass, {ATTR_MEDIA_CONTENT_TYPE: media_type, ATTR_MEDIA_CONTENT_ID: "0007"}
+            hass,
+            {
+                MediaPlayerServiceArgument.MEDIA_CONTENT_TYPE: media_type,
+                MediaPlayerServiceArgument.MEDIA_CONTENT_ID: "0007",
+            },
         )
 
     assert exc_info.value.translation_key == "media_not_found"
@@ -4827,7 +4926,11 @@ async def test_browse_media_item_without_an_image_has_no_thumbnail(
     await setup_integration(hass, mock_config_entry)
 
     result = await browse_media_action(
-        hass, {ATTR_MEDIA_CONTENT_TYPE: media_type, ATTR_MEDIA_CONTENT_ID: media_id}
+        hass,
+        {
+            MediaPlayerServiceArgument.MEDIA_CONTENT_TYPE: media_type,
+            MediaPlayerServiceArgument.MEDIA_CONTENT_ID: media_id,
+        },
     )
 
     assert result["thumbnail"] is None
@@ -4868,7 +4971,11 @@ async def test_browse_media_child_thumbnail(
 
     with request_from(client):
         result = await browse_media_action(
-            hass, {ATTR_MEDIA_CONTENT_TYPE: MediaType.MOVIE, ATTR_MEDIA_CONTENT_ID: ""}
+            hass,
+            {
+                MediaPlayerServiceArgument.MEDIA_CONTENT_TYPE: MediaType.MOVIE,
+                MediaPlayerServiceArgument.MEDIA_CONTENT_ID: "",
+            },
         )
 
     thumbnail = result["children"][0]["thumbnail"]
@@ -5335,7 +5442,7 @@ async def test_poll_failing_halfway_keeps_kodi_unavailable(
 
     state = hass.states.get(ENTITY_ID)
     assert state.state == MediaPlayerState.PLAYING
-    assert state.attributes[ATTR_MEDIA_VOLUME_LEVEL] == 0.8
+    assert state.attributes[MediaPlayerEntityStateAttribute.MEDIA_VOLUME_LEVEL] == 0.8
     assert info_records(caplog, "Kodi at 1.1.1.1 is available again") == 1
 
 
@@ -5818,7 +5925,11 @@ async def test_browse_media_season(
     await setup_integration(hass, mock_config_entry)
 
     result = await browse_media_action(
-        hass, {ATTR_MEDIA_CONTENT_TYPE: MediaType.SEASON, ATTR_MEDIA_CONTENT_ID: "7/1"}
+        hass,
+        {
+            MediaPlayerServiceArgument.MEDIA_CONTENT_TYPE: MediaType.SEASON,
+            MediaPlayerServiceArgument.MEDIA_CONTENT_ID: "7/1",
+        },
     )
 
     assert result["title"] == "First Season"
@@ -5900,7 +6011,11 @@ async def test_browse_media_tv_show_and_season_are_playable(
     await setup_integration(hass, mock_config_entry)
 
     result = await browse_media_action(
-        hass, {ATTR_MEDIA_CONTENT_TYPE: media_type, ATTR_MEDIA_CONTENT_ID: media_id}
+        hass,
+        {
+            MediaPlayerServiceArgument.MEDIA_CONTENT_TYPE: media_type,
+            MediaPlayerServiceArgument.MEDIA_CONTENT_ID: media_id,
+        },
     )
 
     assert result["can_play"] is can_play
@@ -5935,7 +6050,10 @@ async def test_browse_media_season_kodi_does_not_list(
 
     result = await browse_media_action(
         hass,
-        {ATTR_MEDIA_CONTENT_TYPE: MediaType.SEASON, ATTR_MEDIA_CONTENT_ID: media_id},
+        {
+            MediaPlayerServiceArgument.MEDIA_CONTENT_TYPE: MediaType.SEASON,
+            MediaPlayerServiceArgument.MEDIA_CONTENT_ID: media_id,
+        },
     )
 
     assert result["title"] == title
@@ -5956,7 +6074,10 @@ EXAMPLE_ALBUMS = kodi_list(
     [
         pytest.param({}, [], [("media", "", MEDIA_SOURCE_ID)], id="no_type"),
         pytest.param(
-            {ATTR_MEDIA_CONTENT_TYPE: "library", ATTR_MEDIA_CONTENT_ID: ""},
+            {
+                MediaPlayerServiceArgument.MEDIA_CONTENT_TYPE: "library",
+                MediaPlayerServiceArgument.MEDIA_CONTENT_ID: "",
+            },
             [],
             [("media", "", MEDIA_SOURCE_ID)],
             id="library",
@@ -6010,8 +6131,8 @@ async def test_browse_media_media_source(
     result = await browse_media_action(
         hass,
         {
-            ATTR_MEDIA_CONTENT_TYPE: "app",
-            ATTR_MEDIA_CONTENT_ID: "media-source://media_source/local/rock",
+            MediaPlayerServiceArgument.MEDIA_CONTENT_TYPE: "app",
+            MediaPlayerServiceArgument.MEDIA_CONTENT_ID: "media-source://media_source/local/rock",
         },
     )
 
@@ -6243,7 +6364,11 @@ async def test_browse_media_library_lists(
     await setup_integration(hass, mock_config_entry)
 
     result = await browse_media_action(
-        hass, {ATTR_MEDIA_CONTENT_TYPE: media_type, ATTR_MEDIA_CONTENT_ID: media_id}
+        hass,
+        {
+            MediaPlayerServiceArgument.MEDIA_CONTENT_TYPE: media_type,
+            MediaPlayerServiceArgument.MEDIA_CONTENT_ID: media_id,
+        },
     )
 
     assert result["title"] == title
@@ -6280,7 +6405,10 @@ async def test_browse_channel_folder(
 
     result = await browse_media_action(
         hass,
-        {ATTR_MEDIA_CONTENT_TYPE: MediaType.CHANNEL, ATTR_MEDIA_CONTENT_ID: media_id},
+        {
+            MediaPlayerServiceArgument.MEDIA_CONTENT_TYPE: MediaType.CHANNEL,
+            MediaPlayerServiceArgument.MEDIA_CONTENT_ID: media_id,
+        },
     )
 
     assert result["can_play"] is False
@@ -6301,7 +6429,10 @@ async def test_browse_media_music_library_children_are_music(
 
     result = await browse_media_action(
         hass,
-        {ATTR_MEDIA_CONTENT_TYPE: "library_music", ATTR_MEDIA_CONTENT_ID: ""},
+        {
+            MediaPlayerServiceArgument.MEDIA_CONTENT_TYPE: "library_music",
+            MediaPlayerServiceArgument.MEDIA_CONTENT_ID: "",
+        },
     )
 
     assert result["children_media_class"] == MediaClass.MUSIC
@@ -6634,7 +6765,11 @@ async def test_browse_media_opened_item_thumbnail(
 
     with request_from(client):
         result = await browse_media_action(
-            hass, {ATTR_MEDIA_CONTENT_TYPE: media_type, ATTR_MEDIA_CONTENT_ID: media_id}
+            hass,
+            {
+                MediaPlayerServiceArgument.MEDIA_CONTENT_TYPE: media_type,
+                MediaPlayerServiceArgument.MEDIA_CONTENT_ID: media_id,
+            },
         )
 
     assert proxy_url_parts(result["thumbnail"]) == (
@@ -6673,14 +6808,22 @@ def show_details(poster: str) -> dict[str, Any]:
 async def browse_movies(hass: HomeAssistant) -> dict[str, Any]:
     """Browse the movie list."""
     return await browse_media_action(
-        hass, {ATTR_MEDIA_CONTENT_TYPE: MediaType.MOVIE, ATTR_MEDIA_CONTENT_ID: ""}
+        hass,
+        {
+            MediaPlayerServiceArgument.MEDIA_CONTENT_TYPE: MediaType.MOVIE,
+            MediaPlayerServiceArgument.MEDIA_CONTENT_ID: "",
+        },
     )
 
 
 async def browse_show(hass: HomeAssistant) -> dict[str, Any]:
     """Open TV show 1."""
     return await browse_media_action(
-        hass, {ATTR_MEDIA_CONTENT_TYPE: MediaType.TVSHOW, ATTR_MEDIA_CONTENT_ID: "1"}
+        hass,
+        {
+            MediaPlayerServiceArgument.MEDIA_CONTENT_TYPE: MediaType.TVSHOW,
+            MediaPlayerServiceArgument.MEDIA_CONTENT_ID: "1",
+        },
     )
 
 

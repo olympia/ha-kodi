@@ -8,13 +8,12 @@ import probatio
 from pykodi import Kodi, ProtocolError, TransportError, get_kodi_connection
 
 from homeassistant.components.notify import (
-    ATTR_DATA,
-    ATTR_TITLE,
     ATTR_TITLE_DEFAULT,
     PLATFORM_SCHEMA as NOTIFY_PLATFORM_SCHEMA,
     BaseNotificationService,
     NotifyEntity,
     NotifyEntityFeature,
+    NotifyServiceArgument,
 )
 from homeassistant.const import (
     CONF_HOST,
@@ -209,9 +208,9 @@ class KodiNotificationService(BaseNotificationService):
     @override
     async def async_send_message(self, message: str = "", **kwargs: Any) -> None:
         """Send a message to Kodi."""
-        data = kwargs.get(ATTR_DATA) or {}
+        data = kwargs.get(NotifyServiceArgument.DATA) or {}
 
         displaytime = _displaytime(data.get(ATTR_DISPLAYTIME, DEFAULT_DISPLAYTIME))
         icon = data.get(ATTR_ICON, DEFAULT_ICON)
-        title = kwargs.get(ATTR_TITLE, ATTR_TITLE_DEFAULT)
+        title = kwargs.get(NotifyServiceArgument.TITLE, ATTR_TITLE_DEFAULT)
         await _async_send(self._kodi, title, message, icon, displaytime)
