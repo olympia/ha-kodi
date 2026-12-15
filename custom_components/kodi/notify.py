@@ -3,12 +3,11 @@
 import logging
 from typing import Any, override
 
-import probatio
 from pykodi import Kodi, ProtocolError, TransportError, get_kodi_connection
 
 from homeassistant.components.notify import (
     ATTR_TITLE_DEFAULT,
-    PLATFORM_SCHEMA as NOTIFY_PLATFORM_SCHEMA,
+    DOMAIN as NOTIFY_DOMAIN,
     BaseNotificationService,
     NotifyEntity,
     NotifyEntityFeature,
@@ -23,34 +22,26 @@ from homeassistant.const import (
 )
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
-from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.typing import ConfigType, DiscoveryInfoType
+from homeassistant.util import slugify
 
 from .connection import KodiConfigEntry, _error_text
 from .const import DEFAULT_NOTIFY_DISPLAYTIME, DEFAULT_NOTIFY_ICON, DOMAIN
 from .entity import kodi_device_info
+from .issue import YAML_NOTIFY_SCHEMA, async_get_entry_yaml_notify_configs
 
 _LOGGER = logging.getLogger(__name__)
 
 PARALLEL_UPDATES = 0
 
-DEFAULT_PORT = 8080
-DEFAULT_PROXY_SSL = False
 DEFAULT_TIMEOUT = 5
 # The JSON-RPC schema of GUI.ShowNotification rejects a shorter display time
 MIN_DISPLAYTIME = 1500
 
-PLATFORM_SCHEMA = NOTIFY_PLATFORM_SCHEMA.extend(
-    {
-        probatio.Required(CONF_HOST): cv.string,
-        probatio.Optional(CONF_PORT, default=DEFAULT_PORT): probatio.Port(),
-        probatio.Optional(CONF_PROXY_SSL, default=DEFAULT_PROXY_SSL): cv.boolean,
-        probatio.Inclusive(CONF_USERNAME, "auth"): cv.string,
-        probatio.Inclusive(probatio.Secret(CONF_PASSWORD), "auth"): cv.string,
-    }
-)
+PLATFORM_SCHEMA = YAML_NOTIFY_SCHEMA
 
 ATTR_DISPLAYTIME = "displaytime"
 ATTR_ICON = "icon"
@@ -97,6 +88,18 @@ async def async_setup_entry(
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     """Set up the Kodi notify entity."""
+    yaml_configs = async_get_entry_yaml_notify_configs(hass, config_entry)
+    # A new entity gets its entity ID from the name of the first YAML platform, an
+    # existing one keeps it. Without that name the ID is the one it gets without YAML.
+    if yaml_configs and yaml_configs[0].name:
+        er.async_get(hass).async_get_or_create(
+            NOTIFY_DOMAIN,
+            DOMAIN,
+            config_entry.unique_id or config_entry.entry_id,
+            config_entry=config_entry,
+            suggested_object_id=slugify(yaml_configs[0].name),
+        )
+
     async_add_entities([KodiNotifyEntity(config_entry)])
 
 

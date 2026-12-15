@@ -41,7 +41,7 @@ It is the Kodi integration of the Home Assistant Core dev branch with:
     message: Someone is at the door
   ```
 
-  Over WebSocket it is unavailable while Kodi is off or cannot be reached. Without WebSocket it stays available, and a send to a Kodi that is off fails with an error. The notify platform in YAML stays as it is, with its icon and display time.
+  Over WebSocket it is unavailable while Kodi is off or cannot be reached. Without WebSocket it stays available, and a send to a Kodi that is off fails with an error. The notify platform in YAML still works, with its icon and display time, but it is deprecated and will be removed with Home Assistant 2027.7. A repair issue names the notify entity that replaces it; a new notify entity of the matching Kodi device gets its entity ID from the name of the YAML platform, when the platform has one. Without an enabled Kodi device with the same host, port, username and password, the issue asks you to add or enable one.
 - a `kodi.send_message` action for the notify entity, which also takes an icon and a display time. The icon is `info`, `warning`, `error` or the path of an image that Kodi itself can open, the default is `info`. The display time is in milliseconds, at least 1500, the default is 10000:
 
   ```yaml
@@ -149,6 +149,7 @@ These are the only differences from what the code would be in core:
 - `manifest.json` has `version` and `issue_tracker`, and `documentation` and `codeowners` point to this repository.
 - `manifest.json` asks for a minimum version of `pykodi` instead of the exact pin of core, because hassfest refuses a custom integration that pins a package Home Assistant depends on.
 - `translations/` is generated, see above. Core generates it at build time.
+- The repair issue of a YAML notify platform without a matching Kodi device links to the configuration part of this README, in place of the Home Assistant page of the integration.
 - `brand/` holds the images of the [brands repository](https://github.com/home-assistant/brands), because a custom integration ships its own.
 - The tests import `custom_components.kodi` instead of `homeassistant.components.kodi`, with the imports sorted again by ruff.
 - `pyproject.toml` sets the strict mypy checks for the integration, which core turns on with the `.strict-typing` line of the integration.

@@ -35,16 +35,28 @@ from homeassistant.components.notify import (
     NotifyService,
     NotifyServiceArgument,
 )
-from homeassistant.config_entries import ConfigEntry, ConfigFlow
+from homeassistant.config_entries import (
+    SOURCE_IGNORE,
+    ConfigEntry,
+    ConfigEntryDisabler,
+    ConfigFlow,
+)
 from homeassistant.const import (
     ATTR_ENTITY_ID,
+    CONF_NAME,
+    CONF_PASSWORD,
+    CONF_USERNAME,
     STATE_UNAVAILABLE,
     STATE_UNKNOWN,
     Platform,
 )
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
-from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import (
+    device_registry as dr,
+    entity_registry as er,
+    issue_registry as ir,
+)
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
@@ -54,6 +66,14 @@ from .util import UUID, kodi_error, login_page_error
 
 ENTITY_ID = "notify.name"
 MEDIA_PLAYER_ID = "media_player.name"
+YAML_NOTIFY = {
+    "platform": DOMAIN,
+    "name": "living_room",
+    "host": "1.1.1.1",
+    "port": 8080,
+    "username": "user",
+    "password": "pass",
+}
 
 
 @pytest.fixture(autouse=True)
@@ -796,3 +816,487 @@ async def test_entity_stops_following_the_connection_after_unload(
     assert await hass.config_entries.async_unload(mock_config_entry.entry_id)
 
     removers[0].assert_called_once_with()
+
+
+async def setup_yaml_notify(
+    hass: HomeAssistant, yaml_notify: list[dict[str, Any]]
+) -> None:
+    """Set up the notify integration from YAML, which also sets up Kodi."""
+    with patch("custom_components.kodi.notify.Kodi", return_value=AsyncMock()):
+        assert await async_setup_component(
+            hass, NOTIFY_DOMAIN, {NOTIFY_DOMAIN: yaml_notify}
+        )
+        await hass.async_block_till_done()
+
+
+@pytest.mark.parametrize(
+    ("yaml_notify", "entity_id", "action"),
+    [
+        pytest.param(
+            YAML_NOTIFY, "notify.living_room", "notify.living_room", id="name"
+        ),
+        pytest.param(
+            {**YAML_NOTIFY, "host": "http://1.1.1.1"},
+            "notify.living_room",
+            "notify.living_room",
+            id="host_with_scheme",
+        ),
+        pytest.param(
+            {**YAML_NOTIFY, "host": "https://1.1.1.1"},
+            "notify.living_room",
+            "notify.living_room",
+            id="host_with_https",
+        ),
+        pytest.param(
+            {**YAML_NOTIFY, "name": "Living Room"},
+            "notify.living_room",
+            "notify.living_room",
+            id="name_with_space",
+        ),
+        pytest.param(
+            {key: value for key, value in YAML_NOTIFY.items() if key != "name"},
+            ENTITY_ID,
+            "notify.notify",
+            id="without_name",
+        ),
+    ],
+)
+@pytest.mark.parametrize(
+    "unique_id",
+    [pytest.param(UUID, id="unique_id"), pytest.param(None, id="no_unique_id")],
+)
+@pytest.mark.usefixtures("mock_connection", "mock_kodi")
+async def test_yaml_notify_linked_to_entry(
+    hass: HomeAssistant,
+    issue_registry: ir.IssueRegistry,
+    mock_config_entry: MockConfigEntry,
+    yaml_notify: dict[str, Any],
+    entity_id: str,
+    action: str,
+) -> None:
+    """Test a matching YAML notify platform names the notify entity of the entry."""
+    mock_config_entry.add_to_hass(hass)
+
+    await setup_yaml_notify(hass, [yaml_notify])
+
+    assert hass.states.get(entity_id)
+    # The YAML keeps providing the legacy action until it is removed
+    assert hass.services.has_service(NOTIFY_DOMAIN, action.split(".")[1])
+    issue = issue_registry.async_get_issue(
+        DOMAIN, f"deprecated_yaml_notify_{action.split('.')[1]}"
+    )
+    assert issue
+    assert issue.translation_key == "deprecated_yaml_notify_entity"
+    assert issue.breaks_in_ha_version == "2027.7.0"
+    assert issue.severity is ir.IssueSeverity.WARNING
+    assert not issue.is_fixable
+    assert issue.translation_placeholders == {
+        "action": action,
+        "entity_id": entity_id,
+        "title": "name",
+    }
+
+
+@pytest.mark.parametrize(
+    ("credentials", "yaml_credentials"),
+    [
+        pytest.param(None, {}, id="none"),
+        pytest.param("", {}, id="empty"),
+        pytest.param(
+            None,
+            {CONF_USERNAME: "", CONF_PASSWORD: ""},
+            id="empty_in_yaml",
+        ),
+    ],
+)
+@pytest.mark.usefixtures("mock_connection", "mock_kodi")
+async def test_yaml_notify_without_credentials(
+    hass: HomeAssistant,
+    issue_registry: ir.IssueRegistry,
+    mock_config_entry: MockConfigEntry,
+    credentials: str | None,
+    yaml_credentials: dict[str, str],
+) -> None:
+    """Test a YAML notify platform without a login matches an entry without one."""
+    mock_config_entry.add_to_hass(hass)
+    hass.config_entries.async_update_entry(
+        mock_config_entry,
+        data={
+            **mock_config_entry.data,
+            CONF_USERNAME: credentials,
+            CONF_PASSWORD: credentials,
+        },
+    )
+    yaml_notify = {
+        key: value
+        for key, value in YAML_NOTIFY.items()
+        if key not in (CONF_USERNAME, CONF_PASSWORD)
+    } | yaml_credentials
+
+    await setup_yaml_notify(hass, [yaml_notify])
+
+    issue = issue_registry.async_get_issue(DOMAIN, "deprecated_yaml_notify_living_room")
+    assert issue
+    assert issue.translation_key == "deprecated_yaml_notify_entity"
+
+
+@pytest.mark.parametrize(
+    ("title", "name", "entity_id"),
+    [
+        pytest.param("1.1.1.1", None, "notify.1_1_1_1", id="added_by_hand"),
+        pytest.param("Other", "name", ENTITY_ID, id="other_title"),
+    ],
+)
+@pytest.mark.usefixtures("mock_connection", "mock_kodi")
+async def test_yaml_notify_without_name_follows_the_device(
+    hass: HomeAssistant,
+    issue_registry: ir.IssueRegistry,
+    mock_config_entry: MockConfigEntry,
+    title: str,
+    name: str | None,
+    entity_id: str,
+) -> None:
+    """Test a YAML platform without a name leaves the entity named after the device."""
+    mock_config_entry.add_to_hass(hass)
+    hass.config_entries.async_update_entry(
+        mock_config_entry,
+        title=title,
+        data={**mock_config_entry.data, CONF_NAME: name},
+    )
+    yaml_notify = {key: value for key, value in YAML_NOTIFY.items() if key != "name"}
+
+    await setup_yaml_notify(hass, [yaml_notify])
+
+    assert hass.states.get(entity_id)
+    issue = issue_registry.async_get_issue(DOMAIN, "deprecated_yaml_notify_notify")
+    assert issue
+    assert issue.translation_placeholders["entity_id"] == entity_id
+
+
+@pytest.mark.parametrize(
+    ("yaml_notify", "entity_id", "issue_id"),
+    [
+        pytest.param(
+            YAML_NOTIFY,
+            "notify.living_room",
+            "deprecated_yaml_notify_living_room",
+            id="name",
+        ),
+        pytest.param(
+            {key: value for key, value in YAML_NOTIFY.items() if key != "name"},
+            "notify.nappali",
+            "deprecated_yaml_notify_notify",
+            id="without_name",
+        ),
+    ],
+)
+@pytest.mark.usefixtures("mock_connection", "mock_kodi")
+async def test_yaml_notify_renamed_device(
+    hass: HomeAssistant,
+    device_registry: dr.DeviceRegistry,
+    issue_registry: ir.IssueRegistry,
+    mock_config_entry: MockConfigEntry,
+    yaml_notify: dict[str, Any],
+    entity_id: str,
+    issue_id: str,
+) -> None:
+    """Test a YAML name wins over a renamed device, which names the entity without it."""
+    mock_config_entry.add_to_hass(hass)
+    device = device_registry.async_get_or_create(
+        config_entry_id=mock_config_entry.entry_id,
+        identifiers={(DOMAIN, UUID)},
+        name="name",
+    )
+    device_registry.async_update_device(device.id, name_by_user="Nappali")
+
+    await setup_yaml_notify(hass, [yaml_notify])
+
+    assert hass.states.get(entity_id)
+    issue = issue_registry.async_get_issue(DOMAIN, issue_id)
+    assert issue
+    assert issue.translation_placeholders["entity_id"] == entity_id
+
+
+@pytest.mark.usefixtures("mock_connection", "mock_kodi")
+async def test_yaml_notify_disabled_entity(
+    hass: HomeAssistant,
+    entity_registry: er.EntityRegistry,
+    issue_registry: ir.IssueRegistry,
+    mock_config_entry: MockConfigEntry,
+) -> None:
+    """Test a disabled notify entity still gets the issues of the YAML platforms."""
+    mock_config_entry.add_to_hass(hass)
+    hass.config_entries.async_update_entry(mock_config_entry, title="Living room")
+    entity_registry.async_get_or_create(
+        NOTIFY_DOMAIN,
+        DOMAIN,
+        mock_config_entry.unique_id,
+        config_entry=mock_config_entry,
+        suggested_object_id="existing",
+        disabled_by=er.RegistryEntryDisabler.USER,
+    )
+
+    await setup_yaml_notify(hass, [YAML_NOTIFY, {**YAML_NOTIFY, "name": "bedroom"}])
+
+    assert hass.states.get("notify.existing") is None
+    for name in ("living_room", "bedroom"):
+        issue = issue_registry.async_get_issue(DOMAIN, f"deprecated_yaml_notify_{name}")
+        assert issue
+        assert issue.translation_key == "deprecated_yaml_notify_entity"
+        assert issue.translation_placeholders == {
+            "action": f"notify.{name}",
+            "entity_id": "notify.existing",
+            "title": "Living room",
+        }
+
+
+@pytest.mark.parametrize(
+    ("yaml_notify", "entity_id", "issue_id"),
+    [
+        pytest.param(
+            YAML_NOTIFY,
+            "notify.living_room",
+            "deprecated_yaml_notify_living_room",
+            id="name",
+        ),
+        pytest.param(
+            {key: value for key, value in YAML_NOTIFY.items() if key != "name"},
+            ENTITY_ID,
+            "deprecated_yaml_notify_notify",
+            id="without_name",
+        ),
+    ],
+)
+@pytest.mark.usefixtures("mock_connection", "mock_kodi")
+async def test_yaml_notify_new_entity_disabled_with_its_device(
+    hass: HomeAssistant,
+    device_registry: dr.DeviceRegistry,
+    entity_registry: er.EntityRegistry,
+    issue_registry: ir.IssueRegistry,
+    mock_config_entry: MockConfigEntry,
+    yaml_notify: dict[str, Any],
+    entity_id: str,
+    issue_id: str,
+) -> None:
+    """Test a notify entity first created on a disabled device gets the issue."""
+    mock_config_entry.add_to_hass(hass)
+    device_registry.async_get_or_create(
+        config_entry_id=mock_config_entry.entry_id,
+        identifiers={(DOMAIN, UUID)},
+        name="name",
+        disabled_by=dr.DeviceEntryDisabler.USER,
+    )
+
+    await setup_yaml_notify(hass, [yaml_notify])
+
+    registry_entry = entity_registry.async_get(entity_id)
+    assert registry_entry
+    assert registry_entry.disabled_by is er.RegistryEntryDisabler.DEVICE
+    issue = issue_registry.async_get_issue(DOMAIN, issue_id)
+    assert issue
+    assert issue.translation_placeholders["entity_id"] == entity_id
+
+
+@pytest.mark.usefixtures("mock_connection", "mock_kodi")
+async def test_yaml_notify_new_entities_disabled(
+    hass: HomeAssistant,
+    entity_registry: er.EntityRegistry,
+    issue_registry: ir.IssueRegistry,
+    mock_config_entry: MockConfigEntry,
+) -> None:
+    """Test a notify entity disabled as a new entity of the entry gets the issue."""
+    mock_config_entry.add_to_hass(hass)
+    hass.config_entries.async_update_entry(
+        mock_config_entry, pref_disable_new_entities=True
+    )
+    yaml_notify = {key: value for key, value in YAML_NOTIFY.items() if key != "name"}
+
+    await setup_yaml_notify(hass, [yaml_notify])
+
+    registry_entry = entity_registry.async_get(ENTITY_ID)
+    assert registry_entry
+    assert registry_entry.disabled_by is er.RegistryEntryDisabler.INTEGRATION
+    issue = issue_registry.async_get_issue(DOMAIN, "deprecated_yaml_notify_notify")
+    assert issue
+    assert issue.translation_placeholders["entity_id"] == ENTITY_ID
+
+
+@pytest.mark.usefixtures("mock_connection", "mock_kodi")
+async def test_yaml_notify_without_notify_entity(
+    hass: HomeAssistant,
+    issue_registry: ir.IssueRegistry,
+    mock_config_entry: MockConfigEntry,
+) -> None:
+    """Test no issue names a notify entity the platform failed to create."""
+    mock_config_entry.add_to_hass(hass)
+    yaml_notify = {key: value for key, value in YAML_NOTIFY.items() if key != "name"}
+
+    with patch(
+        "custom_components.kodi.notify.KodiNotifyEntity", side_effect=RuntimeError
+    ):
+        await setup_yaml_notify(hass, [yaml_notify])
+
+    assert not issue_registry.async_get_issue(DOMAIN, "deprecated_yaml_notify_notify")
+
+
+@pytest.mark.usefixtures("mock_connection", "mock_kodi")
+async def test_yaml_notify_only_a_later_platform_has_a_name(
+    hass: HomeAssistant,
+    issue_registry: ir.IssueRegistry,
+    mock_config_entry: MockConfigEntry,
+) -> None:
+    """Test only the name of the first YAML platform names the entity."""
+    mock_config_entry.add_to_hass(hass)
+    nameless = {key: value for key, value in YAML_NOTIFY.items() if key != "name"}
+
+    await setup_yaml_notify(hass, [nameless, YAML_NOTIFY])
+
+    assert hass.states.get(ENTITY_ID)
+    for name in ("notify", "living_room"):
+        issue = issue_registry.async_get_issue(DOMAIN, f"deprecated_yaml_notify_{name}")
+        assert issue
+        assert issue.translation_placeholders["entity_id"] == ENTITY_ID
+
+
+@pytest.mark.usefixtures("mock_connection", "mock_kodi")
+async def test_yaml_notify_several_platforms_one_entry(
+    hass: HomeAssistant,
+    issue_registry: ir.IssueRegistry,
+    mock_config_entry: MockConfigEntry,
+) -> None:
+    """Test the first YAML name names the entity and every platform gets an issue."""
+    mock_config_entry.add_to_hass(hass)
+
+    await setup_yaml_notify(hass, [YAML_NOTIFY, {**YAML_NOTIFY, "name": "bedroom"}])
+
+    for name in ("living_room", "bedroom"):
+        issue = issue_registry.async_get_issue(DOMAIN, f"deprecated_yaml_notify_{name}")
+        assert issue
+        assert issue.translation_placeholders["entity_id"] == "notify.living_room"
+
+
+@pytest.mark.usefixtures("mock_connection", "mock_kodi")
+async def test_yaml_notify_existing_entity_keeps_id(
+    hass: HomeAssistant,
+    entity_registry: er.EntityRegistry,
+    issue_registry: ir.IssueRegistry,
+    mock_config_entry: MockConfigEntry,
+) -> None:
+    """Test an existing notify entity is not renamed after the YAML name."""
+    mock_config_entry.add_to_hass(hass)
+    entity_registry.async_get_or_create(
+        NOTIFY_DOMAIN,
+        DOMAIN,
+        mock_config_entry.unique_id,
+        config_entry=mock_config_entry,
+        suggested_object_id="name",
+    )
+
+    await setup_yaml_notify(hass, [YAML_NOTIFY])
+
+    assert hass.states.get(ENTITY_ID)
+    issue = issue_registry.async_get_issue(DOMAIN, "deprecated_yaml_notify_living_room")
+    assert issue
+    assert issue.translation_placeholders["entity_id"] == ENTITY_ID
+
+
+@pytest.mark.parametrize(
+    "yaml_notify",
+    [
+        pytest.param({**YAML_NOTIFY, "host": "2.2.2.2"}, id="other_host"),
+        pytest.param({**YAML_NOTIFY, "port": 8081}, id="other_port"),
+        pytest.param({**YAML_NOTIFY, "username": "other"}, id="other_username"),
+        pytest.param({**YAML_NOTIFY, "password": "other"}, id="other_password"),
+    ],
+)
+@pytest.mark.usefixtures("mock_connection", "mock_kodi")
+async def test_yaml_notify_without_matching_entry(
+    hass: HomeAssistant,
+    issue_registry: ir.IssueRegistry,
+    mock_config_entry: MockConfigEntry,
+    yaml_notify: dict[str, Any],
+) -> None:
+    """Test a YAML notify platform without a matching entry raises an issue."""
+    mock_config_entry.add_to_hass(hass)
+
+    await setup_yaml_notify(hass, [yaml_notify])
+
+    # The entry still gets its notify entity, named after the device
+    assert hass.states.get(ENTITY_ID)
+    issue = issue_registry.async_get_issue(DOMAIN, "deprecated_yaml_notify_living_room")
+    assert issue
+    assert issue.translation_key == "deprecated_yaml_notify_no_entry"
+    assert issue.breaks_in_ha_version == "2027.7.0"
+    assert issue.severity is ir.IssueSeverity.WARNING
+    assert not issue.is_fixable
+    assert issue.translation_placeholders == {
+        "action": "notify.living_room",
+        "url": "https://github.com/olympia/ha-kodi#configuration",
+    }
+
+
+@pytest.mark.parametrize(
+    "yaml_notify",
+    [
+        pytest.param(None, id="empty"),
+        pytest.param({"platform": DOMAIN}, id="without_host"),
+        pytest.param({**YAML_NOTIFY, "port": "invalid"}, id="invalid_port"),
+        pytest.param({**YAML_NOTIFY, "port": math.inf}, id="infinite_port"),
+        pytest.param({**YAML_NOTIFY, "name": ["living_room"]}, id="name_list"),
+        pytest.param(
+            {key: value for key, value in YAML_NOTIFY.items() if key != "password"},
+            id="username_without_password",
+        ),
+    ],
+)
+async def test_yaml_notify_invalid(
+    hass: HomeAssistant,
+    issue_registry: ir.IssueRegistry,
+    yaml_notify: dict[str, Any] | None,
+) -> None:
+    """Test unvalidated invalid YAML notify blocks don't raise an issue."""
+    assert await async_setup_component(hass, DOMAIN, {NOTIFY_DOMAIN: [yaml_notify]})
+    await hass.async_block_till_done()
+
+    assert not [key for key in issue_registry.issues if key[0] == DOMAIN]
+
+
+async def test_yaml_notify_with_ignored_entry(
+    hass: HomeAssistant,
+    issue_registry: ir.IssueRegistry,
+) -> None:
+    """Test an ignored discovery entry does not match a YAML notify platform."""
+    MockConfigEntry(domain=DOMAIN, source=SOURCE_IGNORE, data={}).add_to_hass(hass)
+
+    assert await async_setup_component(hass, DOMAIN, {NOTIFY_DOMAIN: [YAML_NOTIFY]})
+    await hass.async_block_till_done()
+
+    issue = issue_registry.async_get_issue(DOMAIN, "deprecated_yaml_notify_living_room")
+    assert issue
+    assert issue.translation_key == "deprecated_yaml_notify_no_entry"
+
+
+async def test_yaml_notify_with_disabled_entry(
+    hass: HomeAssistant,
+    issue_registry: ir.IssueRegistry,
+    mock_config_entry: MockConfigEntry,
+) -> None:
+    """Test a matching disabled entry asks to enable the Kodi device."""
+    MockConfigEntry(
+        domain=DOMAIN,
+        title=mock_config_entry.title,
+        data=mock_config_entry.data,
+        disabled_by=ConfigEntryDisabler.USER,
+    ).add_to_hass(hass)
+
+    await setup_yaml_notify(hass, [YAML_NOTIFY])
+
+    # The YAML keeps providing the legacy action until it is removed
+    assert hass.services.has_service(NOTIFY_DOMAIN, "living_room")
+    issue = issue_registry.async_get_issue(DOMAIN, "deprecated_yaml_notify_living_room")
+    assert issue
+    assert issue.translation_key == "deprecated_yaml_notify_entry_disabled"
+    assert issue.translation_placeholders == {
+        "action": "notify.living_room",
+        "title": "name",
+    }

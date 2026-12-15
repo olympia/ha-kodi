@@ -19,6 +19,13 @@ from homeassistant.helpers.typing import ConfigType
 
 from .connection import KodiConfigEntry, KodiConnectionManager
 from .const import CONF_WS_PORT, DOMAIN
+from .issue import (
+    DATA_YAML_NOTIFY,
+    async_create_entry_disabled_issue,
+    async_create_no_entry_issue,
+    async_create_notify_entity_issues,
+    async_get_yaml_notify_configs,
+)
 from .services import async_setup_services
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
@@ -28,6 +35,16 @@ PLATFORMS = [Platform.MEDIA_PLAYER, Platform.NOTIFY, Platform.SENSOR]
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Set up the component."""
     async_setup_services(hass)
+    yaml_configs = async_get_yaml_notify_configs(config)
+    hass.data[DATA_YAML_NOTIFY] = yaml_configs
+    entries = hass.config_entries.async_entries(DOMAIN, include_ignore=False)
+    for yaml_config in yaml_configs:
+        matching = [entry for entry in entries if yaml_config.matches(entry.data)]
+        if not matching:
+            async_create_no_entry_issue(hass, yaml_config)
+        # Enabled entries create their issue once their platforms are set up
+        elif all(entry.disabled_by for entry in matching):
+            async_create_entry_disabled_issue(hass, yaml_config, matching[0].title)
     return True
 
 
@@ -89,6 +106,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: KodiConfigEntry) -> None
     )
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    async_create_notify_entity_issues(hass, entry)
 
     manager.async_start()
 
