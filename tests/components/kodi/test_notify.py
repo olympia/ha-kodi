@@ -1132,7 +1132,8 @@ async def test_yaml_notify_without_notify_entity(
     yaml_notify = {key: value for key, value in YAML_NOTIFY.items() if key != "name"}
 
     with patch(
-        "custom_components.kodi.notify.KodiNotifyEntity", side_effect=RuntimeError
+        "custom_components.kodi.notify.KodiNotifyEntity",
+        side_effect=RuntimeError,
     ):
         await setup_yaml_notify(hass, [yaml_notify])
 
