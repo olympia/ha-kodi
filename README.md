@@ -30,6 +30,7 @@ It is the Kodi integration of the Home Assistant Core dev branch with:
   - **Video codec**, **Video width** and **Video height** (diagnostic, disabled by default).
 
   These cover what the mediainfo bridge add-on sends in its `kodi_keypress` events, except the title and the file.
+- a **Screensaver** and a **Display sleep** binary sensor, on while the screensaver of Kodi runs and while Kodi has put the display to sleep (the Kodi setting **Put display to sleep when idle**). Over WebSocket Kodi reports the changes, without WebSocket they are polled every 10 seconds. They are unavailable while Kodi is off or cannot be reached.
 - a notify entity on the Kodi device for the `notify.send_message` action, which shows the message as a notification on Kodi, with the title or `Home Assistant` without one, the info icon, for 10 seconds:
 
   ```yaml
@@ -100,6 +101,7 @@ To change these settings later, open **Settings** > **Devices & services** > **K
 - Discovery keeps the host and port of a discovered Kodi at the address Kodi announces, also after **Reconfigure**. To reach a discovered Kodi at another address, like through a reverse proxy, add it by hand.
 - The duplicate check compares the host and port as entered. The same Kodi under another name, like its hostname and its IP address, can be added twice.
 - After you delete a Kodi that was added by hand, discovery offers it again only at its next announcement on the network. You can add it by hand again right away.
+- A screensaver opened with `ActivateWindow(screensaver)`, like from a keymap or a script, does not send a notification. Over WebSocket the **Screensaver** binary sensor shows it only after the next reconnect, without WebSocket at the next poll.
 
 ## Removal
 

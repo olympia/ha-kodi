@@ -154,7 +154,7 @@ async def async_setup_entry(
     )
 
 
-class KodiSensorEntity(KodiCoordinatorEntity, SensorEntity):
+class KodiSensorEntity(KodiCoordinatorEntity[KodiStreamCoordinator], SensorEntity):
     """A sensor of the streams Kodi plays."""
 
     entity_description: KodiSensorEntityDescription

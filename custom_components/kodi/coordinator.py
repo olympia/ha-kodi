@@ -1,8 +1,9 @@
-"""The coordinator of the Kodi stream sensors."""
+"""The coordinators of the Kodi sensors."""
 
 from collections.abc import Coroutine
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import timedelta
+from functools import partial
 import logging
 from typing import Any, override
 
@@ -148,3 +149,137 @@ class KodiStreamCoordinator(DataUpdateCoordinator[KodiStreamData | None]):
             if player["type"] == "video":
                 return KodiStreamData(await self._kodi.get_stream_info(player))
         return KodiStreamData(None)
+
+
+SCREENSAVER = "System.ScreenSaverActive"
+DISPLAY_SLEEP = "System.DPMSActive"
+
+
+@dataclass(frozen=True)
+class KodiScreenData:
+    """The screensaver and the display sleep of Kodi, None when not known."""
+
+    screensaver: bool | None
+    display_sleep: bool | None
+
+
+class KodiScreenCoordinator(DataUpdateCoordinator[KodiScreenData | None]):
+    """Follow the screensaver and the display sleep of Kodi.
+
+    The data is None while Kodi is off or cannot be reached.
+    """
+
+    config_entry: KodiConfigEntry
+
+    def __init__(self, hass: HomeAssistant, config_entry: KodiConfigEntry) -> None:
+        """Initialize the coordinator."""
+        self._manager = config_entry.runtime_data
+        self._connection = self._manager.connection
+        self._kodi = self._manager.kodi
+        # Raised when the connection is lost, so the reply of a running
+        # refresh is dropped
+        self._generation = 0
+        # The fields notifications set since the start of the last refresh
+        self._notified: set[str] = set()
+        self._refresh_requested = False
+        self._refresh_debouncer: Debouncer[Coroutine[Any, Any, None]] = Debouncer(
+            hass, _LOGGER, cooldown=REQUEST_REFRESH_COOLDOWN, immediate=True
+        )
+        super().__init__(
+            hass,
+            _LOGGER,
+            config_entry=config_entry,
+            name=DOMAIN,
+            update_interval=None if self._connection.can_subscribe else SCAN_INTERVAL,
+            request_refresh_debouncer=self._refresh_debouncer,
+        )
+
+    async def async_start(self) -> None:
+        """Start following the screensaver and the display sleep."""
+        if self._connection.can_subscribe:
+            for notification, change, read in (
+                ("GUI.OnScreensaverActivated", {"screensaver": True}, False),
+                # Kodi also sends it when the screensaver stays after a failed unlock
+                ("GUI.OnScreensaverDeactivated", {"screensaver": False}, True),
+                # Putting the display to sleep when idle also ends the screensaver,
+                # without a notification
+                ("GUI.OnDPMSActivated", {"display_sleep": True}, True),
+                ("GUI.OnDPMSDeactivated", {"display_sleep": False}, False),
+            ):
+                self.config_entry.async_on_unload(
+                    self._connection.subscribe(
+                        notification, partial(self._async_on_change, change, read)
+                    )
+                )
+            self.config_entry.async_on_unload(
+                self._manager.async_add_listener(self._async_connection_changed)
+            )
+            if self._manager.version is None:
+                return
+
+        await self.async_refresh()
+
+    @override
+    async def async_request_refresh(self) -> None:
+        """Request a refresh, also while one runs."""
+        self._refresh_requested = True
+        await super().async_request_refresh()
+
+    @callback
+    def _async_on_change(
+        self, change: dict[str, bool], read: bool, sender: str, data: Any
+    ) -> None:
+        # The binary sensors stay unavailable while Kodi is off
+        if self._manager.version is None:
+            return
+        self._notified.update(change)
+        # async_set_updated_data would cancel a requested refresh
+        self.data = replace(self.data or KodiScreenData(None, None), **change)
+        # A cancelled refresh leaves it False
+        self.last_update_success = True
+        self.async_update_listeners()
+        if read:
+            self._refresh_requested = True
+            self._refresh_debouncer.async_schedule_call()
+
+    @callback
+    def _async_connection_changed(self) -> None:
+        if self._manager.version is not None:
+            self._refresh_debouncer.async_schedule_call()
+            return
+        self._generation += 1
+        self.async_set_updated_data(None)
+
+    @override
+    async def _async_update_data(self) -> KodiScreenData | None:
+        """Read the screensaver and the display sleep."""
+        self._refresh_requested = False
+        self._notified.clear()
+        if self._connection.can_subscribe and self._manager.version is None:
+            return None
+        generation = self._generation
+        try:
+            booleans = await self._kodi.get_infobooleans([SCREENSAVER, DISPLAY_SLEEP])
+        except (TransportError, ProtocolError) as error:
+            # The watchdog and the poll of the media player log an unavailable Kodi
+            _LOGGER.debug(
+                "Error reading the screen of %s: %s",
+                self.config_entry.title,
+                _error_text(error),
+            )
+            booleans = None
+        finally:
+            # The debouncer drops a request during a refresh that outlasts its
+            # cooldown, also when the refresh is cancelled
+            if self._refresh_requested:
+                self._refresh_debouncer.async_schedule_call()
+
+        if generation != self._generation:
+            return self.data
+        if booleans is None:
+            return None
+        # A notification during the request is at least as new as the reply
+        return replace(
+            KodiScreenData(booleans.get(SCREENSAVER), booleans.get(DISPLAY_SLEEP)),
+            **{field: getattr(self.data, field) for field in self._notified},
+        )

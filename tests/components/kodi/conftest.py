@@ -222,6 +222,10 @@ def mock_kodi(
         )
         kodi.get_application_properties.side_effect = get_application_properties
         kodi.get_players.return_value = []
+        # Like Kodi, the reply holds the info booleans asked for
+        kodi.get_infobooleans.side_effect = lambda booleans: dict.fromkeys(
+            booleans, False
+        )
         # The image URLs are built from the entry data, like for the real client
         kodi.thumbnail_url.side_effect = Kodi(
             KodiHTTPConnection(

@@ -1,5 +1,19 @@
 {
   "entity": {
+    "binary_sensor": {
+      "display_sleep": {
+        "default": "mdi:monitor",
+        "state": {
+          "on": "mdi:monitor-off"
+        }
+      },
+      "screensaver": {
+        "default": "mdi:monitor",
+        "state": {
+          "on": "mdi:monitor-shimmer"
+        }
+      }
+    },
     "sensor": {
       "dynamic_range": {
         "default": "mdi:hdr",

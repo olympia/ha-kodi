@@ -92,6 +92,14 @@
     }
   },
   "entity": {
+    "binary_sensor": {
+      "display_sleep": {
+        "name": "Display sleep"
+      },
+      "screensaver": {
+        "name": "Screensaver"
+      }
+    },
     "media_player": {
       "media_player": {
         "state_attributes": {

@@ -7,7 +7,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .connection import KodiConfigEntry
 from .const import DOMAIN
-from .coordinator import KodiStreamCoordinator
+from .coordinator import KodiScreenCoordinator, KodiStreamCoordinator
 
 
 def kodi_device_info(entry: KodiConfigEntry) -> DeviceInfo:
@@ -30,13 +30,15 @@ def kodi_device_info(entry: KodiConfigEntry) -> DeviceInfo:
     )
 
 
-class KodiCoordinatorEntity(CoordinatorEntity[KodiStreamCoordinator]):
+class KodiCoordinatorEntity[
+    _CoordinatorT: KodiStreamCoordinator | KodiScreenCoordinator
+](CoordinatorEntity[_CoordinatorT]):
     """An entity of the Kodi device that the coordinator updates."""
 
     _attr_has_entity_name = True
 
     def __init__(
-        self, coordinator: KodiStreamCoordinator, description: EntityDescription
+        self, coordinator: _CoordinatorT, description: EntityDescription
     ) -> None:
         """Initialize the entity."""
         super().__init__(coordinator)
