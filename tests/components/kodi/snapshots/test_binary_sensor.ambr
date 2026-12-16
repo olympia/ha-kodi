@@ -49,6 +49,206 @@
     'state': 'off',
   })
 # ---
+# name: test_entities[no_unique_id-websocket][binary_sensor.name_dolby_vision_hint-entry]
+  EntityRegistryEntrySnapshot({
+    'aliases': list([
+      None,
+    ]),
+    'area_id': None,
+    'capabilities': None,
+    'config_entry_id': <ANY>,
+    'config_subentry_id': None,
+    'device_class': None,
+    'device_id': <DeviceEntry identifiers=[('kodi', '01JZ8Y6K9QW3X5V7T2R4P6N8M0')]>,
+    'disabled_by': None,
+    'domain': 'binary_sensor',
+    'entity_category': None,
+    'entity_id': 'binary_sensor.name_dolby_vision_hint',
+    'has_entity_name': True,
+    'hidden_by': None,
+    'icon': None,
+    'id': <ANY>,
+    'labels': set({
+    }),
+    'name': None,
+    'object_id_base': 'Dolby Vision hint',
+    'options': dict({
+    }),
+    'original_device_class': None,
+    'original_icon': None,
+    'original_name': 'Dolby Vision hint',
+    'platform': 'kodi',
+    'previous_unique_id': None,
+    'suggested_object_id': None,
+    'supported_features': 0,
+    'translation_key': 'dolbyvision_hint',
+    'unique_id': '01JZ8Y6K9QW3X5V7T2R4P6N8M0_dolbyvision_hint',
+    'unit_of_measurement': None,
+  })
+# ---
+# name: test_entities[no_unique_id-websocket][binary_sensor.name_dolby_vision_hint-state]
+  StateSnapshot({
+    'attributes': ReadOnlyDict({
+      <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'name Dolby Vision hint',
+    }),
+    'context': <ANY>,
+    'entity_id': 'binary_sensor.name_dolby_vision_hint',
+    'last_changed': <ANY>,
+    'last_reported': <ANY>,
+    'last_updated': <ANY>,
+    'state': 'off',
+  })
+# ---
+# name: test_entities[no_unique_id-websocket][binary_sensor.name_hdr10_hint-entry]
+  EntityRegistryEntrySnapshot({
+    'aliases': list([
+      None,
+    ]),
+    'area_id': None,
+    'capabilities': None,
+    'config_entry_id': <ANY>,
+    'config_subentry_id': None,
+    'device_class': None,
+    'device_id': <DeviceEntry identifiers=[('kodi', '01JZ8Y6K9QW3X5V7T2R4P6N8M0')]>,
+    'disabled_by': None,
+    'domain': 'binary_sensor',
+    'entity_category': None,
+    'entity_id': 'binary_sensor.name_hdr10_hint',
+    'has_entity_name': True,
+    'hidden_by': None,
+    'icon': None,
+    'id': <ANY>,
+    'labels': set({
+    }),
+    'name': None,
+    'object_id_base': 'HDR10 hint',
+    'options': dict({
+    }),
+    'original_device_class': None,
+    'original_icon': None,
+    'original_name': 'HDR10 hint',
+    'platform': 'kodi',
+    'previous_unique_id': None,
+    'suggested_object_id': None,
+    'supported_features': 0,
+    'translation_key': 'hdr10_hint',
+    'unique_id': '01JZ8Y6K9QW3X5V7T2R4P6N8M0_hdr10_hint',
+    'unit_of_measurement': None,
+  })
+# ---
+# name: test_entities[no_unique_id-websocket][binary_sensor.name_hdr10_hint-state]
+  StateSnapshot({
+    'attributes': ReadOnlyDict({
+      <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'name HDR10 hint',
+    }),
+    'context': <ANY>,
+    'entity_id': 'binary_sensor.name_hdr10_hint',
+    'last_changed': <ANY>,
+    'last_reported': <ANY>,
+    'last_updated': <ANY>,
+    'state': 'off',
+  })
+# ---
+# name: test_entities[no_unique_id-websocket][binary_sensor.name_hdr10_plus_hint-entry]
+  EntityRegistryEntrySnapshot({
+    'aliases': list([
+      None,
+    ]),
+    'area_id': None,
+    'capabilities': None,
+    'config_entry_id': <ANY>,
+    'config_subentry_id': None,
+    'device_class': None,
+    'device_id': <DeviceEntry identifiers=[('kodi', '01JZ8Y6K9QW3X5V7T2R4P6N8M0')]>,
+    'disabled_by': None,
+    'domain': 'binary_sensor',
+    'entity_category': None,
+    'entity_id': 'binary_sensor.name_hdr10_plus_hint',
+    'has_entity_name': True,
+    'hidden_by': None,
+    'icon': None,
+    'id': <ANY>,
+    'labels': set({
+    }),
+    'name': None,
+    'object_id_base': 'HDR10 Plus hint',
+    'options': dict({
+    }),
+    'original_device_class': None,
+    'original_icon': None,
+    'original_name': 'HDR10 Plus hint',
+    'platform': 'kodi',
+    'previous_unique_id': None,
+    'suggested_object_id': None,
+    'supported_features': 0,
+    'translation_key': 'hdr10plus_hint',
+    'unique_id': '01JZ8Y6K9QW3X5V7T2R4P6N8M0_hdr10plus_hint',
+    'unit_of_measurement': None,
+  })
+# ---
+# name: test_entities[no_unique_id-websocket][binary_sensor.name_hdr10_plus_hint-state]
+  StateSnapshot({
+    'attributes': ReadOnlyDict({
+      <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'name HDR10 Plus hint',
+    }),
+    'context': <ANY>,
+    'entity_id': 'binary_sensor.name_hdr10_plus_hint',
+    'last_changed': <ANY>,
+    'last_reported': <ANY>,
+    'last_updated': <ANY>,
+    'state': 'off',
+  })
+# ---
+# name: test_entities[no_unique_id-websocket][binary_sensor.name_hlg_hint-entry]
+  EntityRegistryEntrySnapshot({
+    'aliases': list([
+      None,
+    ]),
+    'area_id': None,
+    'capabilities': None,
+    'config_entry_id': <ANY>,
+    'config_subentry_id': None,
+    'device_class': None,
+    'device_id': <DeviceEntry identifiers=[('kodi', '01JZ8Y6K9QW3X5V7T2R4P6N8M0')]>,
+    'disabled_by': None,
+    'domain': 'binary_sensor',
+    'entity_category': None,
+    'entity_id': 'binary_sensor.name_hlg_hint',
+    'has_entity_name': True,
+    'hidden_by': None,
+    'icon': None,
+    'id': <ANY>,
+    'labels': set({
+    }),
+    'name': None,
+    'object_id_base': 'HLG hint',
+    'options': dict({
+    }),
+    'original_device_class': None,
+    'original_icon': None,
+    'original_name': 'HLG hint',
+    'platform': 'kodi',
+    'previous_unique_id': None,
+    'suggested_object_id': None,
+    'supported_features': 0,
+    'translation_key': 'hlg_hint',
+    'unique_id': '01JZ8Y6K9QW3X5V7T2R4P6N8M0_hlg_hint',
+    'unit_of_measurement': None,
+  })
+# ---
+# name: test_entities[no_unique_id-websocket][binary_sensor.name_hlg_hint-state]
+  StateSnapshot({
+    'attributes': ReadOnlyDict({
+      <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'name HLG hint',
+    }),
+    'context': <ANY>,
+    'entity_id': 'binary_sensor.name_hlg_hint',
+    'last_changed': <ANY>,
+    'last_reported': <ANY>,
+    'last_updated': <ANY>,
+    'state': 'off',
+  })
+# ---
 # name: test_entities[no_unique_id-websocket][binary_sensor.name_screensaver-entry]
   EntityRegistryEntrySnapshot({
     'aliases': list([
@@ -143,6 +343,206 @@
     }),
     'context': <ANY>,
     'entity_id': 'binary_sensor.name_display_sleep',
+    'last_changed': <ANY>,
+    'last_reported': <ANY>,
+    'last_updated': <ANY>,
+    'state': 'off',
+  })
+# ---
+# name: test_entities[unique_id-websocket][binary_sensor.name_dolby_vision_hint-entry]
+  EntityRegistryEntrySnapshot({
+    'aliases': list([
+      None,
+    ]),
+    'area_id': None,
+    'capabilities': None,
+    'config_entry_id': <ANY>,
+    'config_subentry_id': None,
+    'device_class': None,
+    'device_id': <DeviceEntry identifiers=[('kodi', '11111111-1111-1111-1111-111111111111')]>,
+    'disabled_by': None,
+    'domain': 'binary_sensor',
+    'entity_category': None,
+    'entity_id': 'binary_sensor.name_dolby_vision_hint',
+    'has_entity_name': True,
+    'hidden_by': None,
+    'icon': None,
+    'id': <ANY>,
+    'labels': set({
+    }),
+    'name': None,
+    'object_id_base': 'Dolby Vision hint',
+    'options': dict({
+    }),
+    'original_device_class': None,
+    'original_icon': None,
+    'original_name': 'Dolby Vision hint',
+    'platform': 'kodi',
+    'previous_unique_id': None,
+    'suggested_object_id': None,
+    'supported_features': 0,
+    'translation_key': 'dolbyvision_hint',
+    'unique_id': '11111111-1111-1111-1111-111111111111_dolbyvision_hint',
+    'unit_of_measurement': None,
+  })
+# ---
+# name: test_entities[unique_id-websocket][binary_sensor.name_dolby_vision_hint-state]
+  StateSnapshot({
+    'attributes': ReadOnlyDict({
+      <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'name Dolby Vision hint',
+    }),
+    'context': <ANY>,
+    'entity_id': 'binary_sensor.name_dolby_vision_hint',
+    'last_changed': <ANY>,
+    'last_reported': <ANY>,
+    'last_updated': <ANY>,
+    'state': 'off',
+  })
+# ---
+# name: test_entities[unique_id-websocket][binary_sensor.name_hdr10_hint-entry]
+  EntityRegistryEntrySnapshot({
+    'aliases': list([
+      None,
+    ]),
+    'area_id': None,
+    'capabilities': None,
+    'config_entry_id': <ANY>,
+    'config_subentry_id': None,
+    'device_class': None,
+    'device_id': <DeviceEntry identifiers=[('kodi', '11111111-1111-1111-1111-111111111111')]>,
+    'disabled_by': None,
+    'domain': 'binary_sensor',
+    'entity_category': None,
+    'entity_id': 'binary_sensor.name_hdr10_hint',
+    'has_entity_name': True,
+    'hidden_by': None,
+    'icon': None,
+    'id': <ANY>,
+    'labels': set({
+    }),
+    'name': None,
+    'object_id_base': 'HDR10 hint',
+    'options': dict({
+    }),
+    'original_device_class': None,
+    'original_icon': None,
+    'original_name': 'HDR10 hint',
+    'platform': 'kodi',
+    'previous_unique_id': None,
+    'suggested_object_id': None,
+    'supported_features': 0,
+    'translation_key': 'hdr10_hint',
+    'unique_id': '11111111-1111-1111-1111-111111111111_hdr10_hint',
+    'unit_of_measurement': None,
+  })
+# ---
+# name: test_entities[unique_id-websocket][binary_sensor.name_hdr10_hint-state]
+  StateSnapshot({
+    'attributes': ReadOnlyDict({
+      <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'name HDR10 hint',
+    }),
+    'context': <ANY>,
+    'entity_id': 'binary_sensor.name_hdr10_hint',
+    'last_changed': <ANY>,
+    'last_reported': <ANY>,
+    'last_updated': <ANY>,
+    'state': 'off',
+  })
+# ---
+# name: test_entities[unique_id-websocket][binary_sensor.name_hdr10_plus_hint-entry]
+  EntityRegistryEntrySnapshot({
+    'aliases': list([
+      None,
+    ]),
+    'area_id': None,
+    'capabilities': None,
+    'config_entry_id': <ANY>,
+    'config_subentry_id': None,
+    'device_class': None,
+    'device_id': <DeviceEntry identifiers=[('kodi', '11111111-1111-1111-1111-111111111111')]>,
+    'disabled_by': None,
+    'domain': 'binary_sensor',
+    'entity_category': None,
+    'entity_id': 'binary_sensor.name_hdr10_plus_hint',
+    'has_entity_name': True,
+    'hidden_by': None,
+    'icon': None,
+    'id': <ANY>,
+    'labels': set({
+    }),
+    'name': None,
+    'object_id_base': 'HDR10 Plus hint',
+    'options': dict({
+    }),
+    'original_device_class': None,
+    'original_icon': None,
+    'original_name': 'HDR10 Plus hint',
+    'platform': 'kodi',
+    'previous_unique_id': None,
+    'suggested_object_id': None,
+    'supported_features': 0,
+    'translation_key': 'hdr10plus_hint',
+    'unique_id': '11111111-1111-1111-1111-111111111111_hdr10plus_hint',
+    'unit_of_measurement': None,
+  })
+# ---
+# name: test_entities[unique_id-websocket][binary_sensor.name_hdr10_plus_hint-state]
+  StateSnapshot({
+    'attributes': ReadOnlyDict({
+      <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'name HDR10 Plus hint',
+    }),
+    'context': <ANY>,
+    'entity_id': 'binary_sensor.name_hdr10_plus_hint',
+    'last_changed': <ANY>,
+    'last_reported': <ANY>,
+    'last_updated': <ANY>,
+    'state': 'off',
+  })
+# ---
+# name: test_entities[unique_id-websocket][binary_sensor.name_hlg_hint-entry]
+  EntityRegistryEntrySnapshot({
+    'aliases': list([
+      None,
+    ]),
+    'area_id': None,
+    'capabilities': None,
+    'config_entry_id': <ANY>,
+    'config_subentry_id': None,
+    'device_class': None,
+    'device_id': <DeviceEntry identifiers=[('kodi', '11111111-1111-1111-1111-111111111111')]>,
+    'disabled_by': None,
+    'domain': 'binary_sensor',
+    'entity_category': None,
+    'entity_id': 'binary_sensor.name_hlg_hint',
+    'has_entity_name': True,
+    'hidden_by': None,
+    'icon': None,
+    'id': <ANY>,
+    'labels': set({
+    }),
+    'name': None,
+    'object_id_base': 'HLG hint',
+    'options': dict({
+    }),
+    'original_device_class': None,
+    'original_icon': None,
+    'original_name': 'HLG hint',
+    'platform': 'kodi',
+    'previous_unique_id': None,
+    'suggested_object_id': None,
+    'supported_features': 0,
+    'translation_key': 'hlg_hint',
+    'unique_id': '11111111-1111-1111-1111-111111111111_hlg_hint',
+    'unit_of_measurement': None,
+  })
+# ---
+# name: test_entities[unique_id-websocket][binary_sensor.name_hlg_hint-state]
+  StateSnapshot({
+    'attributes': ReadOnlyDict({
+      <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'name HLG hint',
+    }),
+    'context': <ANY>,
+    'entity_id': 'binary_sensor.name_hlg_hint',
     'last_changed': <ANY>,
     'last_reported': <ANY>,
     'last_updated': <ANY>,

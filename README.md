@@ -25,11 +25,11 @@ It is the Kodi integration of the Home Assistant Core dev branch with:
 - a **Dynamic range** sensor with the HDR format of the video Kodi plays: `sdr`, `hdr10`, `hdr10plus`, `dolbyvision` or `hlg`. It reads the format from the video player of Kodi, so it also works for files that are not in the library. It is `sdr` while no video plays and unavailable while Kodi is off or cannot be reached. Without WebSocket it is polled every 10 seconds.
 - sensors of the video Kodi plays, read the same way and at the same times as the dynamic range, unknown while no video plays and unavailable while Kodi is off or cannot be reached:
   - **Video resolution**: `4k`, `1080p`, `720p`, `480p` or `sd`. The width or the height decides, so a 3840x1608 film is `4k`, as in the mediainfo bridge add-on.
-  - **HDR hint**: the HDR formats named in the file name or in the name of its folder, like `dolbyvision, hdr10plus`, or `none`. Kodi 21 reports HDR10+ as `hdr10` and does not report the HDR10 layer of a Dolby Vision file, the hint shows what the release says.
   - **Screen resolution**: the resolution of the display, like `3840x2160` (diagnostic).
   - **Video codec**, **Video width** and **Video height** (diagnostic, disabled by default).
 
-  These cover what the mediainfo bridge add-on sends in its `kodi_keypress` events, except the title and the file.
+  Together with the HDR hints below, these cover what the mediainfo bridge add-on sends in its `kodi_keypress` events, except the title and the file.
+- a **Dolby Vision hint**, **HDR10 Plus hint**, **HDR10 hint** and **HLG hint** binary sensor, on while the file name of the video Kodi plays or the name of its folder names the format. More than one can be on, and `HDR10+` alone turns on only **HDR10 Plus hint**. Kodi 21 reports HDR10+ as `hdr10` and does not report the HDR10 layer of a Dolby Vision file, the hints show what the release says. They are read at the same times as the dynamic range, off while no video plays and unavailable while Kodi is off or cannot be reached.
 - a **Screensaver** and a **Display sleep** binary sensor, on while the screensaver of Kodi runs and while Kodi has put the display to sleep (the Kodi setting **Put display to sleep when idle**). Over WebSocket Kodi reports the changes, without WebSocket they are polled every 10 seconds. They are unavailable while Kodi is off or cannot be reached.
 - a notify entity on the Kodi device for the `notify.send_message` action, which shows the message as a notification on Kodi, with the title or `Home Assistant` without one, the info icon, for 10 seconds:
 

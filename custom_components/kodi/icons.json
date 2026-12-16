@@ -7,6 +7,30 @@
           "on": "mdi:monitor-off"
         }
       },
+      "dolbyvision_hint": {
+        "default": "mdi:tag-off-outline",
+        "state": {
+          "on": "mdi:tag-text-outline"
+        }
+      },
+      "hdr10_hint": {
+        "default": "mdi:tag-off-outline",
+        "state": {
+          "on": "mdi:tag-text-outline"
+        }
+      },
+      "hdr10plus_hint": {
+        "default": "mdi:tag-off-outline",
+        "state": {
+          "on": "mdi:tag-text-outline"
+        }
+      },
+      "hlg_hint": {
+        "default": "mdi:tag-off-outline",
+        "state": {
+          "on": "mdi:tag-text-outline"
+        }
+      },
       "screensaver": {
         "default": "mdi:monitor",
         "state": {
@@ -20,9 +44,6 @@
         "state": {
           "sdr": "mdi:hdr-off"
         }
-      },
-      "hdr_hint": {
-        "default": "mdi:tag-text-outline"
       },
       "screen_resolution": {
         "default": "mdi:monitor-screenshot"

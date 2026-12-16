@@ -3,9 +3,10 @@
 import asyncio
 from collections.abc import Callable
 from contextlib import suppress
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 import logging
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from aiohttp import ClientError
 from pykodi import (
@@ -24,6 +25,9 @@ from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.start import async_at_started
 
+if TYPE_CHECKING:
+    from .coordinator import KodiStreamCoordinator
+
 _LOGGER = logging.getLogger(__name__)
 
 WEBSOCKET_WATCHDOG_INTERVAL = timedelta(seconds=10)
@@ -38,7 +42,15 @@ VERSION_SUFFIXES = {
     "prealpha": "PREALPHA",
 }
 
-type KodiConfigEntry = ConfigEntry[KodiConnectionManager]
+type KodiConfigEntry = ConfigEntry[KodiRuntimeData]
+
+
+@dataclass
+class KodiRuntimeData:
+    """The runtime data of a Kodi config entry."""
+
+    manager: KodiConnectionManager
+    stream_coordinator: KodiStreamCoordinator
 
 
 def _error_text(error: BaseException) -> str:

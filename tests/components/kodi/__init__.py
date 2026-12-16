@@ -92,6 +92,28 @@ async def set_playing(
     mock_kodi.get_playing_item_properties.side_effect = get_playing_item_properties
 
 
+def stream_info(
+    hdr_type: str,
+    *,
+    width: int = 3840,
+    height: int = 2160,
+    hdr_hints: list[str] | None = None,
+    screen: tuple[str, str] = ("3840", "2160"),
+) -> dict[str, Any]:
+    """Return the stream info of a video with the given HDR type of Kodi."""
+    stream = {"codec": "hevc", "index": 0, "width": width, "height": height}
+    return {
+        "currentvideostream": stream,
+        "videostreams": [stream],
+        "infolabels": {
+            "VideoPlayer.HdrType": hdr_type,
+            "System.ScreenWidth": screen[0],
+            "System.ScreenHeight": screen[1],
+        },
+        "hdrhints": hdr_hints or [],
+    }
+
+
 def set_idle(mock_kodi: MagicMock) -> None:
     """Make Kodi report that nothing is playing."""
     mock_kodi.get_players.return_value = []

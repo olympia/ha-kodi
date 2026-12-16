@@ -1,5 +1,6 @@
 """The coordinators of the Kodi sensors."""
 
+import asyncio
 from collections.abc import Coroutine
 from dataclasses import dataclass, replace
 from datetime import timedelta
@@ -13,7 +14,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.debounce import Debouncer
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 
-from .connection import KodiConfigEntry, _error_text
+from .connection import KodiConfigEntry, KodiConnectionManager, _error_text
 from .const import DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
@@ -39,9 +40,16 @@ class KodiStreamCoordinator(DataUpdateCoordinator[KodiStreamData | None]):
 
     config_entry: KodiConfigEntry
 
-    def __init__(self, hass: HomeAssistant, config_entry: KodiConfigEntry) -> None:
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        config_entry: KodiConfigEntry,
+        manager: KodiConnectionManager,
+    ) -> None:
         """Initialize the coordinator."""
-        self._manager = config_entry.runtime_data
+        self._manager = manager
+        self._start_lock = asyncio.Lock()
+        self._started = False
         self._connection = self._manager.connection
         self._kodi = self._manager.kodi
         # Raised when the streams change without a refresh, so the replies of
@@ -62,7 +70,13 @@ class KodiStreamCoordinator(DataUpdateCoordinator[KodiStreamData | None]):
         )
 
     async def async_start(self) -> None:
-        """Start following the streams Kodi plays."""
+        """Start following the streams Kodi plays, once for all platforms."""
+        async with self._start_lock:
+            if not self._started:
+                self._started = True
+                await self._async_start()
+
+    async def _async_start(self) -> None:
         if self._connection.can_subscribe:
             for notification, handler in (
                 ("Player.OnAVStart", self._async_on_av_change),
@@ -173,7 +187,7 @@ class KodiScreenCoordinator(DataUpdateCoordinator[KodiScreenData | None]):
 
     def __init__(self, hass: HomeAssistant, config_entry: KodiConfigEntry) -> None:
         """Initialize the coordinator."""
-        self._manager = config_entry.runtime_data
+        self._manager = config_entry.runtime_data.manager
         self._connection = self._manager.connection
         self._kodi = self._manager.kodi
         # Raised when the connection is lost, so the reply of a running

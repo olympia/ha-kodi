@@ -119,7 +119,7 @@ async def async_setup_entry(
     if (uid := config_entry.unique_id) is None:
         uid = config_entry.entry_id
 
-    entity = KodiEntity(config_entry.runtime_data, name, uid)
+    entity = KodiEntity(config_entry.runtime_data.manager, name, uid)
     async_add_entities([entity])
 
 

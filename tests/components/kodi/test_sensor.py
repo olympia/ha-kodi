@@ -41,20 +41,19 @@ from . import (
     set_idle,
     set_playing,
     setup_integration,
+    stream_info,
     websocket,
 )
 from .util import UUID, kodi_error
 
 ENTITY_ID = "sensor.name_dynamic_range"
 VIDEO_RESOLUTION_ID = "sensor.name_video_resolution"
-HDR_HINT_ID = "sensor.name_hdr_hint"
 VIDEO_CODEC_ID = "sensor.name_video_codec"
 VIDEO_WIDTH_ID = "sensor.name_video_width"
 VIDEO_HEIGHT_ID = "sensor.name_video_height"
 SCREEN_RESOLUTION_ID = "sensor.name_screen_resolution"
 STREAM_SENSOR_IDS = (
     VIDEO_RESOLUTION_ID,
-    HDR_HINT_ID,
     VIDEO_CODEC_ID,
     VIDEO_WIDTH_ID,
     VIDEO_HEIGHT_ID,
@@ -71,28 +70,6 @@ def platforms() -> Generator[None]:
     """Set up only the sensor platform."""
     with patch("custom_components.kodi.PLATFORMS", [Platform.SENSOR]):
         yield
-
-
-def stream_info(
-    hdr_type: str,
-    *,
-    width: int = 3840,
-    height: int = 2160,
-    hdr_hints: list[str] | None = None,
-    screen: tuple[str, str] = ("3840", "2160"),
-) -> dict[str, Any]:
-    """Return the stream info of a video with the given HDR type of Kodi."""
-    stream = {"codec": "hevc", "index": 0, "width": width, "height": height}
-    return {
-        "currentvideostream": stream,
-        "videostreams": [stream],
-        "infolabels": {
-            "VideoPlayer.HdrType": hdr_type,
-            "System.ScreenWidth": screen[0],
-            "System.ScreenHeight": screen[1],
-        },
-        "hdrhints": hdr_hints or [],
-    }
 
 
 async def set_video(hass: HomeAssistant, mock_kodi: MagicMock, hdr_type: str) -> None:
@@ -837,7 +814,6 @@ async def test_diagnostic_sensors_disabled_by_default(
         for entity_id in STREAM_SENSOR_IDS
     } == {
         VIDEO_RESOLUTION_ID: None,
-        HDR_HINT_ID: None,
         VIDEO_CODEC_ID: er.RegistryEntryDisabler.INTEGRATION,
         VIDEO_WIDTH_ID: er.RegistryEntryDisabler.INTEGRATION,
         VIDEO_HEIGHT_ID: er.RegistryEntryDisabler.INTEGRATION,
@@ -884,39 +860,6 @@ async def test_video_resolution(
     await setup_integration(hass, mock_config_entry)
 
     assert hass.states.get(VIDEO_RESOLUTION_ID).state == expected_state
-
-
-@websocket
-@pytest.mark.usefixtures("mock_connection")
-@pytest.mark.parametrize(
-    ("hdr_hints", "expected_state"),
-    [
-        pytest.param([], "none", id="no_hint"),
-        pytest.param(["hdr10"], "hdr10", id="one_hint"),
-        pytest.param(
-            ["dolbyvision", "hdr10plus"], "dolbyvision, hdr10plus", id="two_hints"
-        ),
-        pytest.param(
-            ["dolbyvision", "hdr10plus", "hdr10", "hlg"],
-            "dolbyvision, hdr10plus, hdr10, hlg",
-            id="all_hints",
-        ),
-    ],
-)
-async def test_hdr_hint(
-    hass: HomeAssistant,
-    mock_config_entry: MockConfigEntry,
-    mock_kodi: MagicMock,
-    hdr_hints: list[str],
-    expected_state: str,
-) -> None:
-    """Test the HDR hints of the video joined in the order of PyKodi."""
-    await set_playing(hass, mock_kodi)
-    mock_kodi.get_stream_info.return_value = stream_info("", hdr_hints=hdr_hints)
-
-    await setup_integration(hass, mock_config_entry)
-
-    assert hass.states.get(HDR_HINT_ID).state == expected_state
 
 
 @websocket
@@ -1014,7 +957,7 @@ async def test_video_stream_unknown_without_stream(
 ) -> None:
     """Test only the sensors of the video stream are unknown without a stream."""
     await set_playing(hass, mock_kodi)
-    info = stream_info("hdr10", hdr_hints=["dolbyvision"], screen=("1920", "1080"))
+    info = stream_info("hdr10", screen=("1920", "1080"))
     del info["currentvideostream"]
     mock_kodi.get_stream_info.return_value = {**info, **current_video_stream}
 
@@ -1027,7 +970,6 @@ async def test_video_stream_unknown_without_stream(
             (VIDEO_RESOLUTION_ID, VIDEO_CODEC_ID, VIDEO_WIDTH_ID, VIDEO_HEIGHT_ID),
             STATE_UNKNOWN,
         ),
-        HDR_HINT_ID: "dolbyvision",
         SCREEN_RESOLUTION_ID: "1920x1080",
     }
     assert [

@@ -17,8 +17,9 @@ from homeassistant.helpers import config_validation as cv, issue_registry as ir
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.typing import ConfigType
 
-from .connection import KodiConfigEntry, KodiConnectionManager
+from .connection import KodiConfigEntry, KodiConnectionManager, KodiRuntimeData
 from .const import CONF_WS_PORT, DOMAIN
+from .coordinator import KodiStreamCoordinator
 from .issue import (
     DATA_YAML_NOTIFY,
     async_create_entry_disabled_issue,
@@ -98,7 +99,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: KodiConfigEntry) -> None
             translation_placeholders={"host": entry.data[CONF_HOST]},
         )
 
-    entry.runtime_data = manager
+    entry.runtime_data = KodiRuntimeData(
+        manager, KodiStreamCoordinator(hass, entry, manager)
+    )
 
     ir.async_create_issue(
         hass,

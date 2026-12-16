@@ -61,13 +61,6 @@ def _video_resolution(data: KodiStreamData) -> str | None:
     return "sd" if width > 0 or height > 0 else None
 
 
-def _hdr_hint(data: KodiStreamData) -> str | None:
-    """Return the HDR formats named in the file or folder name of the video."""
-    if data.video is None:
-        return None
-    return ", ".join(data.video["hdrhints"]) or "none"
-
-
 def _screen_resolution(data: KodiStreamData) -> str | None:
     """Return the resolution of the display while Kodi plays a video."""
     if data.video is None:
@@ -99,11 +92,6 @@ SENSORS: tuple[KodiSensorEntityDescription, ...] = (
         device_class=SensorDeviceClass.ENUM,
         options=VIDEO_RESOLUTIONS,
         value_fn=_video_resolution,
-    ),
-    KodiSensorEntityDescription(
-        key="hdr_hint",
-        translation_key="hdr_hint",
-        value_fn=_hdr_hint,
     ),
     KodiSensorEntityDescription(
         key="video_codec",
@@ -147,7 +135,7 @@ async def async_setup_entry(
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     """Set up the Kodi sensors."""
-    coordinator = KodiStreamCoordinator(hass, config_entry)
+    coordinator = config_entry.runtime_data.stream_coordinator
     await coordinator.async_start()
     async_add_entities(
         KodiSensorEntity(coordinator, description) for description in SENSORS

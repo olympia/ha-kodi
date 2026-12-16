@@ -112,7 +112,7 @@ class KodiNotifyEntity(NotifyEntity):
 
     def __init__(self, config_entry: KodiConfigEntry) -> None:
         """Initialize the entity."""
-        self._manager = config_entry.runtime_data
+        self._manager = config_entry.runtime_data.manager
         self._attr_unique_id = config_entry.unique_id or config_entry.entry_id
         self._attr_device_info = kodi_device_info(config_entry)
 

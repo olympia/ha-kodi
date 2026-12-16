@@ -31,14 +31,31 @@ from homeassistant.const import (
 )
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 
-from . import WATCHDOG_INTERVAL, setup_integration, websocket
+from . import (
+    AUDIO_PLAYER,
+    PICTURE_PLAYER,
+    VIDEO_PLAYER,
+    WATCHDOG_INTERVAL,
+    delay_players,
+    set_playing,
+    setup_integration,
+    stream_info,
+    websocket,
+)
 from .util import UUID, kodi_error
 
 SCREENSAVER_ID = "binary_sensor.name_screensaver"
 DISPLAY_SLEEP_ID = "binary_sensor.name_display_sleep"
+DOLBY_VISION_HINT_ID = "binary_sensor.name_dolby_vision_hint"
+HDR10_PLUS_HINT_ID = "binary_sensor.name_hdr10_plus_hint"
+HDR10_HINT_ID = "binary_sensor.name_hdr10_hint"
+HLG_HINT_ID = "binary_sensor.name_hlg_hint"
+HDR_HINT_IDS = (DOLBY_VISION_HINT_ID, HDR10_PLUS_HINT_ID, HDR10_HINT_ID, HLG_HINT_ID)
+DYNAMIC_RANGE_ID = "sensor.name_dynamic_range"
 SCRIPT_ID = "script.update_screen"
 SCREENSAVER = "System.ScreenSaverActive"
 DISPLAY_SLEEP = "System.DPMSActive"
@@ -69,6 +86,19 @@ def read_states(hass: HomeAssistant) -> tuple[str, str]:
         hass.states.get(SCREENSAVER_ID).state,
         hass.states.get(DISPLAY_SLEEP_ID).state,
     )
+
+
+async def set_hdr_hints(
+    hass: HomeAssistant, mock_kodi: MagicMock, hdr_hints: list[str]
+) -> None:
+    """Make Kodi play a video whose name has the given HDR hints."""
+    await set_playing(hass, mock_kodi)
+    mock_kodi.get_stream_info.return_value = stream_info("", hdr_hints=hdr_hints)
+
+
+def read_hdr_hints(hass: HomeAssistant) -> dict[str, str]:
+    """Return the states of the HDR hints."""
+    return {entity_id: hass.states.get(entity_id).state for entity_id in HDR_HINT_IDS}
 
 
 async def pass_time(hass: HomeAssistant, interval: timedelta) -> None:
@@ -904,7 +934,7 @@ async def test_with_the_other_platforms(
     assert device_id is not None
     assert {
         entity_registry.async_get(entity_id).device_id
-        for entity_id in (SCREENSAVER_ID, DISPLAY_SLEEP_ID)
+        for entity_id in (SCREENSAVER_ID, DISPLAY_SLEEP_ID, *HDR_HINT_IDS)
     } == {device_id}
 
 
@@ -939,7 +969,243 @@ async def test_no_change_after_unload(
         "GUI.OnScreensaverDeactivated": 1,
         "GUI.OnDPMSActivated": 1,
         "GUI.OnDPMSDeactivated": 1,
+        "Player.OnAVStart": 1,
+        "Player.OnAVChange": 1,
+        "Player.OnStop": 1,
         "System.OnQuit": 1,
         "System.OnRestart": 1,
         "System.OnSleep": 1,
     }
+
+
+@pytest.mark.usefixtures("mock_connection")
+@pytest.mark.parametrize(
+    "can_subscribe",
+    [pytest.param(True, id="websocket"), pytest.param(False, id="http")],
+)
+@pytest.mark.parametrize(
+    ("hdr_hints", "on"),
+    [
+        pytest.param([], (), id="no_hint"),
+        pytest.param(["dolbyvision"], (DOLBY_VISION_HINT_ID,), id="dolby_vision"),
+        pytest.param(["hdr10plus"], (HDR10_PLUS_HINT_ID,), id="hdr10_plus"),
+        pytest.param(["hdr10"], (HDR10_HINT_ID,), id="hdr10"),
+        pytest.param(["hlg"], (HLG_HINT_ID,), id="hlg"),
+        pytest.param(
+            ["dolbyvision", "hdr10plus"],
+            (DOLBY_VISION_HINT_ID, HDR10_PLUS_HINT_ID),
+            id="two_hints",
+        ),
+        pytest.param(
+            ["dolbyvision", "hdr10plus", "hdr10", "hlg"], HDR_HINT_IDS, id="all_hints"
+        ),
+    ],
+)
+async def test_hdr_hints(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_kodi: MagicMock,
+    hdr_hints: list[str],
+    on: tuple[str, ...],
+) -> None:
+    """Test every HDR format named by the video turns on its own binary sensor."""
+    await set_hdr_hints(hass, mock_kodi, hdr_hints)
+
+    await setup_integration(hass, mock_config_entry)
+
+    assert read_hdr_hints(hass) == dict.fromkeys(HDR_HINT_IDS, STATE_OFF) | (
+        dict.fromkeys(on, STATE_ON)
+    )
+    mock_kodi.get_stream_info.assert_awaited_once_with(VIDEO_PLAYER)
+
+
+@websocket
+@pytest.mark.usefixtures("mock_connection")
+@pytest.mark.parametrize(
+    "players",
+    [
+        pytest.param([], id="idle"),
+        pytest.param([AUDIO_PLAYER], id="music"),
+        pytest.param([PICTURE_PLAYER], id="pictures"),
+    ],
+)
+async def test_hdr_hints_off_without_video(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_kodi: MagicMock,
+    players: list[dict[str, Any]],
+) -> None:
+    """Test the HDR hints are off while no video plays."""
+    mock_kodi.get_players.return_value = players
+
+    await setup_integration(hass, mock_config_entry)
+
+    assert read_hdr_hints(hass) == dict.fromkeys(HDR_HINT_IDS, STATE_OFF)
+
+
+@websocket
+async def test_hdr_hints_follow_the_video(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_connection: MagicMock,
+    mock_kodi: MagicMock,
+) -> None:
+    """Test the HDR hints follow the next video, its stop and the quit of Kodi."""
+    await set_hdr_hints(hass, mock_kodi, ["dolbyvision"])
+    await setup_integration(hass, mock_config_entry)
+    assert hass.states.get(DOLBY_VISION_HINT_ID).state == STATE_ON
+
+    await set_hdr_hints(hass, mock_kodi, ["hlg"])
+    await mock_connection.server.Player.OnAVStart("xbmc", None)
+    await pass_time(hass, REQUEST_REFRESH_COOLDOWN)
+    assert read_hdr_hints(hass) == {
+        DOLBY_VISION_HINT_ID: STATE_OFF,
+        HDR10_PLUS_HINT_ID: STATE_OFF,
+        HDR10_HINT_ID: STATE_OFF,
+        HLG_HINT_ID: STATE_ON,
+    }
+
+    await mock_connection.server.Player.OnStop("xbmc", None)
+    await hass.async_block_till_done()
+    assert read_hdr_hints(hass) == dict.fromkeys(HDR_HINT_IDS, STATE_OFF)
+
+    await quit_kodi(mock_connection)
+    await hass.async_block_till_done()
+    assert read_hdr_hints(hass) == dict.fromkeys(HDR_HINT_IDS, STATE_UNAVAILABLE)
+
+
+@pytest.mark.usefixtures("mock_connection")
+async def test_hdr_hints_poll(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_kodi: MagicMock,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Test the HDR hints are polled over HTTP, and unavailable after a failed poll."""
+    await set_hdr_hints(hass, mock_kodi, [])
+    await setup_integration(hass, mock_config_entry)
+    assert hass.states.get(HDR10_HINT_ID).state == STATE_OFF
+
+    await set_hdr_hints(hass, mock_kodi, ["hdr10"])
+    await advance_time(hass, freezer, SCAN_INTERVAL)
+    assert hass.states.get(HDR10_HINT_ID).state == STATE_ON
+
+    mock_kodi.get_players.side_effect = TransportError("Connection refused")
+    await advance_time(hass, freezer, SCAN_INTERVAL)
+    assert read_hdr_hints(hass) == dict.fromkeys(HDR_HINT_IDS, STATE_UNAVAILABLE)
+
+
+@pytest.mark.usefixtures("mock_connection")
+@pytest.mark.parametrize(
+    "can_subscribe",
+    [pytest.param(True, id="websocket"), pytest.param(False, id="http")],
+)
+@pytest.mark.parametrize(
+    "order",
+    [
+        pytest.param(
+            [Platform.BINARY_SENSOR, Platform.SENSOR], id="binary_sensor_listed_first"
+        ),
+        pytest.param(
+            [Platform.SENSOR, Platform.BINARY_SENSOR], id="sensor_listed_first"
+        ),
+    ],
+)
+async def test_streams_read_once_for_both_platforms(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_kodi: MagicMock,
+    order: list[Platform],
+) -> None:
+    """Test the sensors and the HDR hints are added with the same single read."""
+    await set_hdr_hints(hass, mock_kodi, ["hdr10"])
+    delay_players(mock_kodi)
+    events = async_capture_events(hass, EVENT_STATE_CHANGED)
+
+    with patch("custom_components.kodi.PLATFORMS", order):
+        await setup_integration(hass, mock_config_entry)
+
+    assert sorted(
+        (event.data["entity_id"], event.data["new_state"].state)
+        for event in events
+        if event.data["entity_id"] in (DYNAMIC_RANGE_ID, HDR10_HINT_ID)
+    ) == [(HDR10_HINT_ID, STATE_ON), (DYNAMIC_RANGE_ID, "sdr")]
+    mock_kodi.get_players.assert_awaited_once()
+    mock_kodi.get_stream_info.assert_awaited_once()
+
+
+@pytest.mark.usefixtures("mock_connection")
+async def test_hdr_hints_without_stream(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_kodi: MagicMock,
+) -> None:
+    """Test the HDR hints need only the name of the video, not its stream."""
+    await set_hdr_hints(hass, mock_kodi, ["hdr10"])
+    mock_kodi.get_stream_info.return_value["currentvideostream"] = None
+
+    await setup_integration(hass, mock_config_entry)
+
+    assert hass.states.get(HDR10_HINT_ID).state == STATE_ON
+
+
+@pytest.mark.usefixtures("mock_connection")
+@pytest.mark.parametrize(
+    ("can_subscribe", "request_name", "reply", "added"),
+    [
+        # Over WebSocket Kodi replies in the order of the requests
+        pytest.param(
+            True,
+            "get_players",
+            [],
+            (SCREENSAVER_ID, DISPLAY_SLEEP_ID),
+            id="streams_websocket",
+        ),
+        pytest.param(
+            False,
+            "get_players",
+            [],
+            (SCREENSAVER_ID, DISPLAY_SLEEP_ID),
+            id="streams_http",
+        ),
+        pytest.param(False, "get_infobooleans", {}, HDR_HINT_IDS, id="screen_http"),
+    ],
+)
+async def test_slow_read_holds_only_its_own_entities(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_kodi: MagicMock,
+    request_name: str,
+    reply: Any,
+    added: tuple[str, ...],
+) -> None:
+    """Test a slow first read does not delay the entities of the other read."""
+    requested = asyncio.Event()
+    replied = asyncio.Event()
+    written = {entity_id: asyncio.Event() for entity_id in added}
+
+    async def slow_request(*args: Any) -> Any:
+        requested.set()
+        await replied.wait()
+        return reply
+
+    getattr(mock_kodi, request_name).side_effect = slow_request
+    async_track_state_change_event(
+        hass, added, callback(lambda event: written[event.data["entity_id"]].set())
+    )
+    setup = hass.async_create_task(setup_integration(hass, mock_config_entry))
+
+    try:
+        async with asyncio.timeout(5):
+            await requested.wait()
+            for entity_written in written.values():
+                await entity_written.wait()
+    finally:
+        # A failed wait must not leave the setup running
+        replied.set()
+        await setup
+
+    assert {
+        hass.states.get(entity_id).state
+        for entity_id in (SCREENSAVER_ID, DISPLAY_SLEEP_ID, *HDR_HINT_IDS)
+    } <= {STATE_OFF, STATE_UNKNOWN}

@@ -96,6 +96,18 @@
             "display_sleep": {
                 "name": "Display sleep"
             },
+            "dolbyvision_hint": {
+                "name": "Dolby Vision hint"
+            },
+            "hdr10_hint": {
+                "name": "HDR10 hint"
+            },
+            "hdr10plus_hint": {
+                "name": "HDR10 Plus hint"
+            },
+            "hlg_hint": {
+                "name": "HLG hint"
+            },
             "screensaver": {
                 "name": "Screensaver"
             }
@@ -119,9 +131,6 @@
                     "hlg": "HLG",
                     "sdr": "SDR"
                 }
-            },
-            "hdr_hint": {
-                "name": "HDR hint"
             },
             "screen_resolution": {
                 "name": "Screen resolution"

@@ -15,8 +15,8 @@ async def async_get_config_entry_diagnostics(
     hass: HomeAssistant, entry: KodiConfigEntry
 ) -> dict[str, Any]:
     """Return diagnostics for a config entry."""
-    connection = entry.runtime_data.connection
-    kodi = entry.runtime_data.kodi
+    connection = entry.runtime_data.manager.connection
+    kodi = entry.runtime_data.manager.kodi
     diagnostics: dict[str, Any] = {
         "config": {
             CONF_PORT: entry.data[CONF_PORT],
