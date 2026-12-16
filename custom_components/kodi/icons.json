@@ -39,6 +39,9 @@
       }
     },
     "sensor": {
+      "audio_format": {
+        "default": "mdi:surround-sound"
+      },
       "dynamic_range": {
         "default": "mdi:hdr",
         "state": {

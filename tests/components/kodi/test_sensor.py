@@ -47,12 +47,14 @@ from . import (
 from .util import UUID, kodi_error
 
 ENTITY_ID = "sensor.name_dynamic_range"
+AUDIO_FORMAT_ID = "sensor.name_audio_format"
 VIDEO_RESOLUTION_ID = "sensor.name_video_resolution"
 VIDEO_CODEC_ID = "sensor.name_video_codec"
 VIDEO_WIDTH_ID = "sensor.name_video_width"
 VIDEO_HEIGHT_ID = "sensor.name_video_height"
 SCREEN_RESOLUTION_ID = "sensor.name_screen_resolution"
 STREAM_SENSOR_IDS = (
+    AUDIO_FORMAT_ID,
     VIDEO_RESOLUTION_ID,
     VIDEO_CODEC_ID,
     VIDEO_WIDTH_ID,
@@ -728,10 +730,11 @@ async def test_poll(
     mock_kodi: MagicMock,
     freezer: FrozenDateTimeFactory,
 ) -> None:
-    """Test the dynamic range is polled without WebSocket."""
+    """Test the stream sensors are polled without WebSocket."""
     await set_video(hass, mock_kodi, "hdr10")
     await setup_integration(hass, mock_config_entry)
     assert hass.states.get(ENTITY_ID).state == "hdr10"
+    assert hass.states.get(AUDIO_FORMAT_ID).state == "dtshd_ma"
 
     set_idle(mock_kodi)
     # The coordinator can schedule the poll up to a second early
@@ -740,6 +743,7 @@ async def test_poll(
 
     await advance_time(hass, freezer, timedelta(seconds=2))
     assert hass.states.get(ENTITY_ID).state == "sdr"
+    assert hass.states.get(AUDIO_FORMAT_ID).state == STATE_UNKNOWN
 
     mock_kodi.get_players.side_effect = TransportError("Connection refused")
     await advance_time(hass, freezer, SCAN_INTERVAL)
@@ -813,6 +817,7 @@ async def test_diagnostic_sensors_disabled_by_default(
         entity_id: entity_registry.async_get(entity_id).disabled_by
         for entity_id in STREAM_SENSOR_IDS
     } == {
+        AUDIO_FORMAT_ID: None,
         VIDEO_RESOLUTION_ID: None,
         VIDEO_CODEC_ID: er.RegistryEntryDisabler.INTEGRATION,
         VIDEO_WIDTH_ID: er.RegistryEntryDisabler.INTEGRATION,
@@ -860,6 +865,113 @@ async def test_video_resolution(
     await setup_integration(hass, mock_config_entry)
 
     assert hass.states.get(VIDEO_RESOLUTION_ID).state == expected_state
+
+
+@websocket
+@pytest.mark.usefixtures("mock_connection")
+@pytest.mark.parametrize(
+    ("codec", "expected_state"),
+    [
+        pytest.param("truehd_atmos", "truehd_atmos", id="truehd_atmos"),
+        pytest.param("truehd", "truehd", id="truehd"),
+        pytest.param("eac3_ddp_atmos", "eac3_ddp_atmos", id="eac3_ddp_atmos"),
+        pytest.param("eac3", "eac3", id="eac3"),
+        pytest.param("ac3", "ac3", id="ac3"),
+        pytest.param("ac4", "ac4", id="ac4"),
+        pytest.param("dtshd_ma_x_imax", "dtshd_ma_x_imax", id="dtshd_ma_x_imax"),
+        pytest.param("dtshd_ma_x", "dtshd_ma_x", id="dtshd_ma_x"),
+        pytest.param("dtshd_ma", "dtshd_ma", id="dtshd_ma"),
+        pytest.param("dtshd_hra", "dtshd_hra", id="dtshd_hra"),
+        pytest.param("dts_es", "dts_es", id="dts_es"),
+        pytest.param("dts_96_24", "dts_96_24", id="dts_96_24"),
+        pytest.param("dts_express", "dts_express", id="dts_express"),
+        pytest.param("dts", "dts", id="dts"),
+        pytest.param("dca", "dts", id="dts_of_kodi_21"),
+        pytest.param("flac", "flac", id="flac"),
+        pytest.param("alac", "alac", id="alac"),
+        pytest.param("pcm", "pcm", id="pcm"),
+        pytest.param("pcm_s24le", "pcm", id="pcm_s24le"),
+        pytest.param("pcm_bluray", "pcm", id="pcm_bluray"),
+        pytest.param("aac", "aac", id="aac"),
+        pytest.param("aac_lc", "aac", id="aac_lc"),
+        pytest.param("aac_latm", "aac", id="aac_latm"),
+        pytest.param("he_aac", "aac", id="he_aac"),
+        pytest.param("he_aac_v2", "aac", id="he_aac_v2"),
+        pytest.param("opus", "opus", id="opus"),
+        pytest.param("vorbis", "vorbis", id="vorbis"),
+        pytest.param("mp3", "mp3", id="mp3"),
+        pytest.param("mp2", "mp2", id="mp2"),
+        pytest.param("wmapro", "other", id="other"),
+    ],
+)
+async def test_audio_format(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_kodi: MagicMock,
+    codec: str,
+    expected_state: str,
+) -> None:
+    """Test the audio format of the codec names of Kodi."""
+    await set_playing(hass, mock_kodi)
+    mock_kodi.get_stream_info.return_value = stream_info("", audio_codec=codec)
+
+    await setup_integration(hass, mock_config_entry)
+
+    assert hass.states.get(AUDIO_FORMAT_ID).state == expected_state
+
+
+@websocket
+@pytest.mark.usefixtures("mock_connection")
+@pytest.mark.parametrize(
+    "current_audio_stream",
+    [
+        pytest.param(None, id="none"),
+        pytest.param({}, id="empty"),
+        pytest.param({"channels": 2, "codec": "", "index": 0}, id="no_codec"),
+    ],
+)
+async def test_audio_format_unknown_without_codec(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_kodi: MagicMock,
+    current_audio_stream: dict[str, Any] | None,
+) -> None:
+    """Test the audio format is unknown for a video without a known audio track."""
+    await set_playing(hass, mock_kodi)
+    mock_kodi.get_stream_info.return_value = {
+        **stream_info("hdr10"),
+        "currentaudiostream": current_audio_stream,
+    }
+
+    await setup_integration(hass, mock_config_entry)
+
+    assert hass.states.get(AUDIO_FORMAT_ID).state == STATE_UNKNOWN
+    assert hass.states.get(ENTITY_ID).state == "hdr10"
+
+
+@websocket
+async def test_audio_format_follows_the_track(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_connection: MagicMock,
+    mock_kodi: MagicMock,
+) -> None:
+    """Test the audio format changes with the audio track of the video."""
+    tracks = [
+        {"channels": 8, "codec": "truehd", "index": 0},
+        {"channels": 6, "codec": "ac3", "index": 1},
+    ]
+    stream = {**stream_info(""), "audiostreams": tracks}
+    await set_playing(hass, mock_kodi)
+    mock_kodi.get_stream_info.return_value = {**stream, "currentaudiostream": tracks[0]}
+    await setup_integration(hass, mock_config_entry)
+    assert hass.states.get(AUDIO_FORMAT_ID).state == "truehd"
+
+    mock_kodi.get_stream_info.return_value = {**stream, "currentaudiostream": tracks[1]}
+    await av_change(mock_connection)
+    await pass_time(hass, REQUEST_REFRESH_COOLDOWN)
+
+    assert hass.states.get(AUDIO_FORMAT_ID).state == "ac3"
 
 
 @websocket
@@ -970,6 +1082,7 @@ async def test_video_stream_unknown_without_stream(
             (VIDEO_RESOLUTION_ID, VIDEO_CODEC_ID, VIDEO_WIDTH_ID, VIDEO_HEIGHT_ID),
             STATE_UNKNOWN,
         ),
+        AUDIO_FORMAT_ID: "dtshd_ma",
         SCREEN_RESOLUTION_ID: "1920x1080",
     }
     assert [

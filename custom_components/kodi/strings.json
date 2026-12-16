@@ -122,6 +122,34 @@
       }
     },
     "sensor": {
+      "audio_format": {
+        "name": "Audio format",
+        "state": {
+          "aac": "AAC",
+          "ac3": "Dolby Digital",
+          "ac4": "Dolby AC-4",
+          "alac": "ALAC",
+          "dts": "DTS",
+          "dts_96_24": "DTS 96/24",
+          "dts_es": "DTS-ES",
+          "dts_express": "DTS Express",
+          "dtshd_hra": "DTS-HD High Resolution",
+          "dtshd_ma": "DTS-HD Master Audio",
+          "dtshd_ma_x": "DTS:X",
+          "dtshd_ma_x_imax": "DTS:X IMAX Enhanced",
+          "eac3": "Dolby Digital Plus",
+          "eac3_ddp_atmos": "Dolby Digital Plus Atmos",
+          "flac": "FLAC",
+          "mp2": "MP2",
+          "mp3": "MP3",
+          "opus": "Opus",
+          "other": "Other",
+          "pcm": "PCM",
+          "truehd": "Dolby TrueHD",
+          "truehd_atmos": "Dolby TrueHD Atmos",
+          "vorbis": "Vorbis"
+        }
+      },
       "dynamic_range": {
         "name": "Dynamic range",
         "state": {

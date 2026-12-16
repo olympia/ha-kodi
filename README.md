@@ -25,6 +25,7 @@ It is the Kodi integration of the Home Assistant Core dev branch with:
 - a **Dynamic range** sensor with the HDR format of the video Kodi plays: `sdr`, `hdr10`, `hdr10plus`, `dolbyvision` or `hlg`. It reads the format from the video player of Kodi, so it also works for files that are not in the library. It is `sdr` while no video plays and unavailable while Kodi is off or cannot be reached. Without WebSocket it is polled every 10 seconds.
 - sensors of the video Kodi plays, read the same way and at the same times as the dynamic range, unknown while no video plays and unavailable while Kodi is off or cannot be reached:
   - **Video resolution**: `4k`, `1080p`, `720p`, `480p` or `sd`. The width or the height decides, so a 3840x1608 film is `4k`, as in the mediainfo bridge add-on.
+  - **Audio format**: the format of the audio track, like Dolby TrueHD or DTS-HD Master Audio, with `other` for a rare one. It is the track of the video, not what an amplifier gets after Kodi decodes or downmixes it. Only Kodi 22 and newer can tell Dolby Atmos and DTS:X apart, Kodi 21 shows such a track of a file as Dolby TrueHD, Dolby Digital Plus or DTS-HD Master Audio. For live TV and add-ons that read the stream themselves, Kodi 21 can show any DTS track as DTS and a Dolby TrueHD track as unknown.
   - **Screen resolution**: the resolution of the display, like `3840x2160` (diagnostic).
   - **Video codec**, **Video width** and **Video height** (diagnostic, disabled by default).
 

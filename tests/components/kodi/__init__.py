@@ -98,11 +98,15 @@ def stream_info(
     width: int = 3840,
     height: int = 2160,
     hdr_hints: list[str] | None = None,
+    audio_codec: str = "dtshd_ma",
     screen: tuple[str, str] = ("3840", "2160"),
 ) -> dict[str, Any]:
     """Return the stream info of a video with the given HDR type of Kodi."""
     stream = {"codec": "hevc", "index": 0, "width": width, "height": height}
+    audio_stream = {"channels": 8, "codec": audio_codec, "index": 0}
     return {
+        "currentaudiostream": audio_stream,
+        "audiostreams": [audio_stream],
         "currentvideostream": stream,
         "videostreams": [stream],
         "infolabels": {
