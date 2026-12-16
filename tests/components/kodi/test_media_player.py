@@ -15,11 +15,12 @@ from typing import Any
 from unittest.mock import MagicMock, call, patch
 from urllib.parse import parse_qs, urlsplit
 
-from aiohttp import ClientConnectionError
+from aiohttp import ClientConnectionError, web
 from freezegun.api import FrozenDateTimeFactory
 from jsonrpc_base.jsonrpc import ProtocolError, Request, TransportError
 from pykodi import CannotConnectError
 import pytest
+from pytest_aiohttp import AiohttpRawServer
 from pytest_homeassistant.common import (
     MockConfigEntry,
     async_capture_events,
@@ -49,6 +50,7 @@ from homeassistant.const import (
     ATTR_ENTITY_PICTURE,
     CONF_HOST,
     CONF_NAME,
+    CONF_PORT,
     CONF_SSL,
     EVENT_HOMEASSISTANT_STARTED,
     EVENT_HOMEASSISTANT_STOP,
@@ -5271,6 +5273,69 @@ async def test_call_method_param_named_obj(
     await call_method(hass, "JSONRPC.Ping", obj=1)
 
     mock_kodi.call_method.assert_called_once_with("JSONRPC.Ping", obj=1)
+
+
+@pytest.mark.usefixtures("socket_enabled")
+async def test_call_method_param_named_self(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    aiohttp_raw_server: AiohttpRawServer,
+) -> None:
+    """Test kodi.call_method sends a param named self through the client libraries."""
+    # Kodi has no param of this name and refuses it
+    error = {
+        "code": -32602,
+        "message": "Invalid params.",
+        "data": {"message": "Too many parameters", "method": "JSONRPC.Version"},
+    }
+    replies: dict[str, dict[str, Any]] = {
+        "JSONRPC.Ping": {"result": "pong"},
+        "JSONRPC.Version": {"error": error},
+        "Application.GetProperties": {
+            "result": {
+                "version": {"major": 21, "minor": 2, "tag": "stable"},
+                "volume": 80,
+                "muted": False,
+            }
+        },
+        "Player.GetActivePlayers": {"result": []},
+    }
+    sent: dict[str, Any] = {}
+
+    async def handle(request: web.BaseRequest) -> web.Response:
+        body = await request.json()
+        sent[body["method"]] = body.get("params")
+        return web.json_response(
+            {"jsonrpc": "2.0", "id": body["id"]} | replies[body["method"]]
+        )
+
+    server = await aiohttp_raw_server(handle)
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="name",
+        unique_id=UUID,
+        data={
+            **mock_config_entry.data,
+            CONF_HOST: "127.0.0.1",
+            CONF_PORT: server.port,
+        },
+    )
+    await setup_integration(hass, entry)
+    fired = async_capture_events(hass, CALL_METHOD_EVENT)
+
+    with pytest.raises(HomeAssistantError) as exc_info:
+        await call_method(hass, "JSONRPC.Version", self=1)
+
+    assert exc_info.value.translation_key == "kodi_error"
+    assert sent["JSONRPC.Version"] == {"self": 1}
+    assert [event.data for event in fired] == [
+        {
+            "entity_id": ENTITY_ID,
+            "result": error,
+            "result_ok": False,
+            "input": {"method": "JSONRPC.Version", "params": {"self": 1}},
+        }
+    ]
 
 
 @pytest.mark.usefixtures("mock_connection")

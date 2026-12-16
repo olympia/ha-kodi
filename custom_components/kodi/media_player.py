@@ -797,7 +797,7 @@ class KodiEntity(MediaPlayerEntity):
             raise _validation_error("no_active_player", name=self.device_name)
 
     @cmd
-    async def async_call_method(self, method: str, **kwargs: Any) -> None:
+    async def async_call_method(self, /, method: str, **kwargs: Any) -> None:
         """Run Kodi JSONRPC API method with params."""
         _LOGGER.debug("Run API method %s, kwargs=%s", method, kwargs)
         # PyKodi and jsonrpc-base raise untranslated errors for other method names
